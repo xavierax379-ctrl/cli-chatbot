@@ -60,6 +60,28 @@ class ChatClient:
         )
         return response.choices[0].message.content or ""
 
+    def complete(self, messages: list[dict]) -> str:
+        """用完整的 messages 直接请求一次（Agent 循环收口时用）。"""
+        response = self._client.chat.completions.create(
+            model=self._settings.model,
+            messages=messages,
+            temperature=self._settings.temperature,
+            max_tokens=self._settings.max_tokens,
+        )
+        return response.choices[0].message.content or ""
+
+    def chat_with_tools(self, messages: list[dict], tools: list[dict]) -> Any:
+        """带工具定义请求一次，返回原始 message（可能含 tool_calls）。"""
+        response = self._client.chat.completions.create(
+            model=self._settings.model,
+            messages=messages,
+            tools=tools,
+            tool_choice="auto",
+            temperature=self._settings.temperature,
+            max_tokens=self._settings.max_tokens,
+        )
+        return response.choices[0].message
+
     def stream_reply(
         self,
         history: Iterable[Any],

@@ -63,3 +63,27 @@ class SessionList(BaseModel):
 class MessageList(BaseModel):
     session_id: str
     messages: list[Message]
+
+
+class AgentStep(BaseModel):
+    """Agent 的一次工具调用。"""
+
+    type: str
+    query: str
+    count: int
+
+
+class AgentSource(BaseModel):
+    """搜索结果里的一条来源。"""
+
+    title: str = ""
+    url: str
+
+
+class AgentResponse(BaseModel):
+    """Agent 接口的响应：回复 + 调用过程 + 来源。"""
+
+    session_id: str
+    reply: str
+    steps: list[AgentStep] = Field(default_factory=list)
+    sources: list[AgentSource] = Field(default_factory=list)

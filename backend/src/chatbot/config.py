@@ -41,7 +41,16 @@ class Settings(BaseSettings):
 
     # 会话数据库文件路径（:memory: 表示内存库，测试用）
     db_path: str = "chat.db"
-    
+
+    # ===== Agent 与搜索工具 =====
+    # DeepSeek 搜索接口；换成 Tavily/Bing 时改这里 + tools.search_web 的实现
+    search_url: str = "https://api.deepseek.com/v1/tools/search"
+    search_count: int = Field(default=3, ge=1, le=10)
+    search_timeout: float = Field(default=30.0, gt=0)
+    # Agent 最多循环几轮（防止模型无限调用工具）
+    agent_max_steps: int = Field(default=5, ge=1, le=10)
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """返回全局唯一的配置对象（进程内缓存，测试里可 cache_clear()）。"""
