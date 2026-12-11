@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from fastapi.staticfiles import StaticFiles
 from chatbot.app.agent import run_agent
@@ -175,7 +175,26 @@ def agent(
     )
 
 
-# 静态目录挂载必须放在所有路由之后：
-# Starlette 按注册顺序匹配，先挂 "/" 会把 /chat 等接口吞掉
+# 静态托管（必须放在所有路由之后）
+# Starlette 按注册顺序匹配：先挂 "/" 会把 /chat 等接口吞掉。
 STATIC_DIR = Path(__file__).parent / "static"
-app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+# 仓库根目录下的 frontend/dist（存在就用它，否则回退到旧的单页 static/）
+FRONTEND_DIST = (Path(__file__).resolve().parents[4] / "frontend" / "dist").resolve()
+
+if FRONTEND_DIST.is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=FRONTEND_DIST / "assets"),
+        name="frontend-assets",
+    )
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str) -> FileResponse:
+        """前端用 history 模式：静态文件优先，其余路径一律返回 index.html。"""
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        if full_path and candidate.is_file() and FRONTEND_DIST in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
+
+else:
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
