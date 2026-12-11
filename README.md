@@ -1,19 +1,37 @@
-# Chatbot 项目（后端 API + Vue 前端）
+# Chatbot Agent（Vue 3 + FastAPI）
 
-一个聊天机器人项目：后端是基于 FastAPI 的对话服务（多会话、流式输出、SQLite 持久化、关键词搜索），
-前端目前只是 `npm create vue@latest` 生成的**空脚手架**，尚未接入 API。
+一个全栈聊天应用：后端是 FastAPI 服务（多会话、流式输出、SQLite 持久化），
+并且支持 **Agent 模式**——模型可以自己调用 `search_web` 工具联网搜索，返回答案的同时给出引用来源；
+前端是 Vue 3 + Vue Router + Pinia 写的聊天界面，构建后由后端在 8000 端口托管。
+
+## 功能
+
+- **普通对话**：`/chat`（一次性）与 `/chat/stream`（流式，前端逐字渲染）
+- **Agent 模式**：`/agent` 带 `search_web` 工具循环，最多 5 轮，响应含 `steps`（搜索过程）与 `sources`（来源链接）
+- **会话管理**：列表、新建、切换、删除；历史消息持久化到 SQLite（SQLAlchemy ORM）
+- **历史搜索**：`GET /sessions/{id}/messages?keyword=` 按关键词过滤
+- **前端页面**：`/chat/:sessionId?`、`/sessions`、404 页；窄屏可用
+- **离线测试**：49 个用例，不联网、不需要真实 API Key
 
 ## 目录结构
 
     .
-    ├── backend/            # FastAPI 服务（Python）
-    │   ├── src/chatbot/    # 源码：app/（路由、存储、ORM 模型）、config.py、llm.py、cli.py
-    │   ├── tests/          # 44 个离线单元测试
+    ├── backend/                 # FastAPI 服务
+    │   ├── src/chatbot/
+    │   │   ├── app/             # main（路由）/ agent / tools / store / models / schemas / deps
+    │   │   ├── config.py        # 全部可变配置
+    │   │   └── llm.py           # 模型调用封装
+    │   ├── tests/               # 49 个离线测试
     │   ├── pyproject.toml
-    │   ├── requirements.txt / requirements-dev.txt
-    │   ├── .env.example    # 配置模板（真实 .env 不入库）
-    │   └── README.md       # 后端详细文档：接口、配置、数据库设计、ORM 说明
-    └── frontend/           # Vue 3 + Vite 空工程（本次仅脚手架）
+    │   └── README.md            # 后端详细文档（接口、数据库、Agent 说明）
+    └── frontend/                # Vue 3 前端
+        ├── src/
+        │   ├── api/             # client.js（统一请求）/ stream.js（流式读取）
+        │   ├── stores/          # chat.js（Pinia：会话、消息、steps/sources）
+        │   ├── router/          # 路由表
+        │   ├── components/      # SessionList / MessageList / MessageItem / MessageInput / AgentSteps
+        │   └── views/           # ChatView / SessionsView / NotFoundView
+        └── vite.config.js       # @ 别名 + /api 代理
 
 ## 后端
 
@@ -23,31 +41,61 @@
     python -m venv .venv
     .venv\Scripts\Activate.ps1          # macOS/Linux: source .venv/bin/activate
     pip install -r requirements-dev.txt
-    copy .env.example .env              # 编辑 .env，填入 CHATBOT_API_KEY
+    copy .env.example .env              # 填写 CHATBOT_API_KEY 等服务商信息
     uvicorn chatbot.app.main:app --reload
 
-- 服务地址：http://127.0.0.1:8000
+- 服务：http://127.0.0.1:8000
 - 接口文档：http://127.0.0.1:8000/docs
-- 运行测试：`pytest`（44 个用例，全部离线，不需要真实 API Key）
-
-> **必须在 `backend/` 目录下执行。** `.env` 与 SQLite 数据库 `chat.db` 都按"当前工作目录"查找，
-> 在仓库根目录启动会读不到配置（报缺少 API Key），并另外新建一个空库。
-
-数据库文件 `chat.db` 与 `.env` 都在 `.gitignore` 中，不会提交；`.env.example` 提供配置模板。
+- 测试：`pytest`（49 个用例，离线）
 
 ## 前端
 
-**本次只搭脚手架，不写业务代码，也不调用后端接口。**
+### 开发模式（热更新，端口 5173）
 
     cd frontend
     npm install
     npm run dev
 
-- 开发地址：http://localhost:5173 （Vue 默认欢迎页）
-- 技术栈：Vue 3 + Vite；创建时选项全选 No，因此**没有 TypeScript / Router / Pinia / 测试 / ESLint**
-- 当前页面与后端无任何交互，后续课程才会把界面接到 `/chat`、`/chat/stream` 等接口
+打开 http://localhost:5173 。`/api` 由 Vite 代理到 `http://127.0.0.1:8000`，
+所以需要同时运行后端。API 地址从 `VITE_API_BASE` 读取（见 `frontend/.env.example`）。
 
-## Git 约定
+### 生产模式（由后端托管，端口 8000）
 
-- 提交信息遵循 Conventional Commits（`feat:` / `fix:` / `docs:` / `test:` / `chore:` / `refactor:`）
-- 不直接向 `main` push，所有改动走功能分支 + PR
+    cd frontend
+    npm run build          # 产物在 frontend/dist
+
+然后启动后端，打开 http://127.0.0.1:8000 就是新界面：
+
+- 后端起服务时会检测 `frontend/dist`，存在就托管它；
+- 前端用 history 模式，后端对未知路径做 **SPA fallback**（返回 `index.html`），刷新 `/chat/u1` 不会 404；
+- 兜底路由注册在所有 API 路由之后，不会吞掉 `/chat`、`/sessions`。
+
+> 改了前端代码后，**要重新 `npm run build`** 才能在 8000 看到变化；开发时用 5173 更方便。
+
+## 使用说明
+
+1. 打开页面，默认进入 `/chat`；左侧是会话列表，点「＋ 新建会话」可以开新会话
+2. 输入框发送消息：默认走 `/chat/stream`，回复逐字出现；发送中按钮变成「停止」（AbortController）
+3. 勾选 **Agent 模式** 后走 `/agent`：模型可能先搜索，页面会显示「已搜索：关键词（N 条）」和可点击的来源
+4. 顶部「会话」页可以查看/删除所有会话；删除后消息记录一并清空
+
+## 配置（backend/.env）
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `CHATBOT_API_KEY` | 空 | 模型与搜索接口的密钥，`SecretStr` 保存，不会出现在日志和响应里 |
+| `CHATBOT_BASE_URL` | OpenAI 官方地址 | OpenAI 兼容接口地址 |
+| `CHATBOT_MODEL` | `gpt-4o-mini` | 模型名 |
+| `CHATBOT_SEARCH_URL` | DeepSeek 搜索接口 | 搜索工具用；换成其他搜索 API 时同步改 `tools.py` |
+| `CHATBOT_AGENT_MAX_STEPS` | `5` | Agent 最多循环几轮，防止无限调用工具 |
+| `CHATBOT_DB_PATH` | `chat.db` | SQLite 数据库文件 |
+
+`.env`、`*.db`、`node_modules/`、`dist/` 都在 `.gitignore` 中，不会提交。
+
+## 测试
+
+    cd backend
+    pytest
+
+49 个用例全部离线：API 用 `TestClient` + 假模型客户端；Agent 用脚本化模型（先 tool_calls 再回答）；
+数据库用 `tmp_path` 下的独立 SQLite 文件。
