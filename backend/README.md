@@ -283,3 +283,25 @@ ORDER BY messages.id
     $body = @{ session_id = "u1"; message = "你好" } | ConvertTo-Json
     Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/chat `
       -ContentType "application/json; charset=utf-8" -Body $body
+
+## Agent 模式（POST /agent）
+
+模型可以自己决定是否联网搜索：请求体与 `/chat` 相同，响应额外带工具调用过程和来源。
+
+    curl -X POST http://127.0.0.1:8000/agent \
+      -H "Content-Type: application/json" \
+      -d '{"session_id": "u1", "message": "最近 DeepSeek 有什么新模型？"}'
+
+    {"session_id": "u1",
+     "reply": "根据搜索结果，……",
+     "steps": [{"type": "search", "query": "DeepSeek 新模型", "count": 3}],
+     "sources": [{"title": "…", "url": "https://…"}]}
+
+循环逻辑：带 `search_web` 工具请求模型 → 有 `tool_calls` 就执行搜索、把结果作为 `role: "tool"` 追加 →
+再次请求，直到模型不再调用工具；最多 `CHATBOT_AGENT_MAX_STEPS` 轮，超限后强制"基于已有结果直接回答"。
+
+搜索失败不会 500：`search_web` 返回 `{"error": ...}` 交给模型，由模型决定如何解释；
+同一 URL 只保留一条 `sources`，每条摘要截断 500 字。
+
+Agent 与普通对话共用同一个会话存储：一轮结束后，`用户消息 + 最终回复` 由 `append_turn` 在同一事务写入，
+所以 `/sessions/{id}/messages` 能看到 Agent 的对话历史。
