@@ -1,47 +1,76 @@
 <script setup>
-import HelloWorld from './components/HelloWorld.vue'
-import TheWelcome from './components/TheWelcome.vue'
+import { RouterLink, RouterView } from 'vue-router'
 </script>
 
 <template>
-  <header>
-    <img alt="Vue logo" class="logo" src="./assets/logo.svg" width="125" height="125" />
+  <div class="app">
+    <header class="topbar">
+      <RouterLink class="brand" :to="{ name: 'chat' }">Chatbot Agent</RouterLink>
+      <nav class="nav">
+        <RouterLink :to="{ name: 'chat' }">聊天</RouterLink>
+        <RouterLink :to="{ name: 'sessions' }">会话</RouterLink>
+      </nav>
+    </header>
 
-    <div class="wrapper">
-      <HelloWorld msg="You did it!" />
-    </div>
-  </header>
-
-  <main>
-    <TheWelcome />
-  </main>
+    <main class="app-main">
+      <RouterView />
+    </main>
+  </div>
 </template>
 
 <style scoped>
-header {
-  line-height: 1.5;
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
-.logo {
-  display: block;
-  margin: 0 auto 2rem;
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px 24px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
 }
 
-@media (min-width: 1024px) {
-  header {
-    display: flex;
-    place-items: center;
-    padding-right: calc(var(--section-gap) / 2);
-  }
+.brand {
+  font-weight: 700;
+  color: #111827;
+  text-decoration: none;
+}
 
-  .logo {
-    margin: 0 2rem 0 0;
-  }
+.nav {
+  display: flex;
+  gap: 8px;
+}
 
-  header .wrapper {
-    display: flex;
-    place-items: flex-start;
-    flex-wrap: wrap;
+.nav a {
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: #4b5563;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.nav a:hover {
+  background: #f3f4f6;
+}
+
+.nav a.router-link-active {
+  background: #e0e7ff;
+  color: #1d4ed8;
+}
+
+.app-main {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    padding: 10px 14px;
+    gap: 12px;
   }
 }
 </style>
