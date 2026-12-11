@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
 from pathlib import Path
 
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
+
 from fastapi.staticfiles import StaticFiles
+from chatbot.app.agent import run_agent
 from chatbot.app.deps import get_client, get_store
 from chatbot.app.schemas import (
+    AgentResponse,
     ChatRequest,
     ChatResponse,
     MessageList,
@@ -139,6 +141,39 @@ def study_word(
             detail=f"模型调用失败：{type(exc).__name__}",
         ) from exc
     return WordResponse(word=payload.word, explanation=explanation)
+
+@app.post("/agent", response_model=AgentResponse)
+def agent(
+    payload: ChatRequest,
+    store: SessionStore = Depends(get_store),
+    client: ChatClient = Depends(get_client),
+    settings: Settings = Depends(get_settings),
+) -> AgentResponse:
+    """Agent 模式：模型可自行调用 search_web，返回回复 + 调用过程 + 来源。"""
+    session_id = payload.session_id
+    store.get_or_create(session_id)
+    history = store.messages(session_id)
+
+    try:
+        result = run_agent(client, settings, payload.message, history)
+    except Exception as exc:  # 模型超时 / 鉴权 / 解析失败等
+        raise HTTPException(
+            status_code=502,
+            detail=f"Agent 调用失败：{type(exc).__name__}",
+        ) from exc
+
+    if not result.reply:
+        raise HTTPException(status_code=502, detail="模型没有返回内容")
+
+    # 用户消息与最终回复在同一事务里写入
+    store.append_turn(session_id, payload.message, result.reply)
+    return AgentResponse(
+        session_id=session_id,
+        reply=result.reply,
+        steps=result.steps,
+        sources=result.sources,
+    )
+
 
 # 静态目录挂载必须放在所有路由之后：
 # Starlette 按注册顺序匹配，先挂 "/" 会把 /chat 等接口吞掉
