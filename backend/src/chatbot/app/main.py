@@ -182,6 +182,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 FRONTEND_DIST = (Path(__file__).resolve().parents[4] / "frontend" / "dist").resolve()
 
 if FRONTEND_DIST.is_dir():
+    INDEX_HTML = FRONTEND_DIST / "index.html"
+
     app.mount(
         "/assets",
         StaticFiles(directory=FRONTEND_DIST / "assets"),
@@ -193,8 +195,11 @@ if FRONTEND_DIST.is_dir():
         """前端用 history 模式：静态文件优先，其余路径一律返回 index.html。"""
         candidate = (FRONTEND_DIST / full_path).resolve()
         if full_path and candidate.is_file() and FRONTEND_DIST in candidate.parents:
+            if candidate == INDEX_HTML:
+                # 重新构建后脚本文件名会变，禁止浏览器拿旧 index.html 去引用旧脚本
+                return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
             return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST / "index.html")
+        return FileResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 
 else:
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

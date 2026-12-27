@@ -1,4 +1,4 @@
-const BASE = import.meta.env.VITE_API_BASE || '/api'
+import { API_BASE as BASE } from './base'
 
 /**
  * 普通聊天的流式读取：后端返回 text/plain，每收到一段就交给 onDelta。

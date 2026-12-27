@@ -26,7 +26,7 @@
     │   └── README.md            # 后端详细文档（接口、数据库、Agent 说明）
     └── frontend/                # Vue 3 前端
         ├── src/
-        │   ├── api/             # client.js（统一请求）/ stream.js（流式读取）
+    │   ├── api/             # base.js（接口前缀）/ client.js（统一请求）/ stream.js（流式读取）
         │   ├── stores/          # chat.js（Pinia：会话、消息、steps/sources）
         │   ├── router/          # 路由表
         │   ├── components/      # SessionList / MessageList / MessageItem / MessageInput / AgentSteps
@@ -56,8 +56,8 @@
     npm install
     npm run dev
 
-打开 http://localhost:5173 。`/api` 由 Vite 代理到 `http://127.0.0.1:8000`，
-所以需要同时运行后端。API 地址从 `VITE_API_BASE` 读取（见 `frontend/.env.example`）。
+打开 http://localhost:5173 。开发态默认走 `/api`，由 Vite 代理到 `http://127.0.0.1:8000`，
+所以需要同时运行后端。只有前后端分开部署时才需要设置 `VITE_API_BASE`（见 `frontend/.env.example`）。
 
 ### 生产模式（由后端托管，端口 8000）
 
@@ -66,6 +66,7 @@
 
 然后启动后端，打开 http://127.0.0.1:8000 就是新界面：
 
+- 生产构建默认**同源请求**（直接访问 `/chat`、`/sessions` 等），不需要设置 `VITE_API_BASE`；
 - 后端起服务时会检测 `frontend/dist`，存在就托管它；
 - 前端用 history 模式，后端对未知路径做 **SPA fallback**（返回 `index.html`），刷新 `/chat/u1` 不会 404；
 - 兜底路由注册在所有 API 路由之后，不会吞掉 `/chat`、`/sessions`。

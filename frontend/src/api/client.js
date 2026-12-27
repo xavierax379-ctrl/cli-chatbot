@@ -1,5 +1,5 @@
 // 统一封装请求：拼 BASE、解析错误、把 HTTP 状态码挂在 error 上，页面好区分 404/502
-const BASE = import.meta.env.VITE_API_BASE || '/api'
+import { API_BASE as BASE } from './base'
 
 async function request(path, options = {}) {
   let response
