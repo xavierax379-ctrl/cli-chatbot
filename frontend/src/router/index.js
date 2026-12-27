@@ -10,7 +10,9 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/chat' },
     { path: '/chat/:sessionId?', name: 'chat', component: ChatView },
-    { path: '/sessions', name: 'sessions', component: SessionsView },
+    // 不能用 /sessions：后端同名 GET 接口会先匹配，刷新页面会直接看到 JSON。
+    // 所以会话管理页单独用 /history，/sessions 留给 API。
+    { path: '/history', name: 'sessions', component: SessionsView },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView },
   ],
 })

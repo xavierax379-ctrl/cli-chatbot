@@ -10,7 +10,7 @@
 - **Agent 模式**：`/agent` 带 `search_web` 工具循环，最多 5 轮，响应含 `steps`（搜索过程）与 `sources`（来源链接）
 - **会话管理**：列表、新建、切换、删除；新建会话立即保存，删除会连同消息一起删除；历史消息持久化到 SQLite（SQLAlchemy ORM）
 - **历史搜索**：`GET /sessions/{id}/messages?keyword=` 按关键词过滤
-- **前端页面**：`/chat/:sessionId?`、`/sessions`、404 页；窄屏可用
+- **前端页面**：`/chat/:sessionId?`、`/history`（会话管理）、404 页；窄屏可用
 - **离线测试**：55 个用例，不联网、不需要真实 API Key
 
 ## 目录结构

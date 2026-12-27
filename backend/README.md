@@ -201,6 +201,8 @@ ORDER BY messages.id
 
 按最近更新时间倒序返回（刚新建或刚聊过的会话在前，同一秒内按 ID 排序）。新建但还没发过消息的会话同样会出现在列表里。
 
+注意：`/sessions` 是 API 路径，直接用浏览器打开会看到 JSON；前端的会话管理页在 `/history`，避免刷新时和这个接口冲突。
+
 ### POST /sessions — 新建会话
 
     curl -X POST http://127.0.0.1:8000/sessions
