@@ -1,4 +1,4 @@
-"""数据库层测试：ORM 建表、历史顺序、会话隔离、清空、重开连接、事务回滚。
+"""数据库层测试：ORM 建表、历史顺序、会话隔离、新建/清空/删除、排序、重开连接、事务回滚。
 
 用 tmp_path 下的独立 SQLite 文件，不碰开发机上的 chat.db 与 .env。
 """
@@ -45,7 +45,54 @@ def test_sessions_are_isolated(tmp_path):
 
     assert [m.content for m in store.messages("u1")] == ["只属于 u1", "回复 1"]
     assert [m.content for m in store.messages("u2")] == ["只属于 u2", "回复 2"]
-    assert store.list_sessions() == ["u1", "u2"]
+    assert set(store.list_sessions()) == {"u1", "u2"}
+    store.close()
+
+
+def test_list_sessions_orders_by_recent_update(tmp_path):
+    """会话列表按最近更新时间倒序：刚新建或刚聊过的排前面。"""
+    db_path = tmp_path / "chat.db"
+    store = SessionStore(db_path)
+    store.append_turn("older", "hi", "hello")
+    store.append_turn("newer", "hi", "hello")
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE sessions SET updated_at='2026-01-01 00:00:00' WHERE id='older'")
+    conn.execute("UPDATE sessions SET updated_at='2026-06-01 00:00:00' WHERE id='newer'")
+    conn.commit()
+    conn.close()
+
+    assert store.list_sessions() == ["newer", "older"]
+    store.close()
+
+
+def test_create_persists_empty_session(tmp_path):
+    """新建会话立即落库：关掉再打开仍在，ID 不重复，历史为空。"""
+    db_path = tmp_path / "chat.db"
+    first = SessionStore(db_path)
+    session_id = first.create()
+    another_id = first.create()
+    first.close()
+
+    reopened = SessionStore(db_path)
+    assert session_id in reopened.list_sessions()
+    assert reopened.messages(session_id) == []
+    assert session_id != another_id
+    reopened.close()
+
+
+def test_delete_removes_session_and_messages(tmp_path):
+    """删除会话：目标会话及其消息都消失，其他会话不受影响。"""
+    store = SessionStore(tmp_path / "chat.db")
+    store.append_turn("u1", "hi", "hello")
+    store.append_turn("u2", "hi", "hello")
+
+    store.delete("u1")
+
+    assert store.exists("u1") is False
+    assert store.list_sessions() == ["u2"]
+    with pytest.raises(SessionNotFound):
+        store.messages("u1")
     store.close()
 
 
@@ -68,6 +115,8 @@ def test_unknown_session_raises(tmp_path):
         store.messages("nobody")
     with pytest.raises(SessionNotFound):
         store.clear("nobody")
+    with pytest.raises(SessionNotFound):
+        store.delete("nobody")
     store.close()
 
 

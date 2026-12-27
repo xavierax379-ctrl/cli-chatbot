@@ -60,6 +60,12 @@ class SessionList(BaseModel):
     sessions: list[str]
 
 
+class SessionCreated(BaseModel):
+    """POST /sessions 的响应：新会话的 ID。"""
+
+    session_id: str
+
+
 class MessageList(BaseModel):
     session_id: str
     messages: list[Message]

@@ -16,6 +16,7 @@ from chatbot.app.schemas import (
     ChatRequest,
     ChatResponse,
     MessageList,
+    SessionCreated,
     SessionList,
     WordRequest,
     WordResponse,
@@ -64,8 +65,14 @@ def chat(
 
 @app.get("/sessions", response_model=SessionList)
 def list_sessions(store: SessionStore = Depends(get_store)) -> SessionList:
-    """列出所有会话 ID。"""
+    """列出所有会话 ID（最近更新的在前）。"""
     return SessionList(sessions=store.list_sessions())
+
+
+@app.post("/sessions", response_model=SessionCreated, status_code=201)
+def create_session(store: SessionStore = Depends(get_store)) -> SessionCreated:
+    """新建空会话并立即持久化，刷新页面后它仍在列表里。"""
+    return SessionCreated(session_id=store.create())
 
 
 @app.get("/sessions/{session_id}/messages", response_model=MessageList)
@@ -87,17 +94,17 @@ def list_messages(
 
 
 @app.delete("/sessions/{session_id}", status_code=204)
-def clear_session(
+def delete_session(
     session_id: str,
     store: SessionStore = Depends(get_store),
 ) -> None:
-    """清空会话里的消息（会话本身保留，之后还能继续用这个 ID）。"""
+    """删除会话及其全部消息，之后刷新不会恢复。"""
     try:
-        store.clear(session_id)
+        store.delete(session_id)
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="会话不存在") from exc
 
-    
+
 @app.post("/chat/stream")
 def chat_stream(
     payload: ChatRequest,

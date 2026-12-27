@@ -37,13 +37,13 @@ function selectSession(id) {
 }
 
 async function createSession() {
-  const id = chat.createSession()
-  await router.push({ name: 'chat', params: { sessionId: id } })
+  const id = await chat.createSession()
+  if (id) await router.push({ name: 'chat', params: { sessionId: id } })
 }
 
 async function removeSession(id) {
-  await chat.removeSession(id)
-  if (id === sessionId.value) {
+  const ok = await chat.removeSession(id)
+  if (ok && id === sessionId.value) {
     const next = chat.sessions[0]
     if (next) {
       // 删除当前会话后要主动加载下一个会话的历史，
@@ -58,7 +58,7 @@ async function removeSession(id) {
 
 async function send(text) {
   await chat.send(text, { useAgent: agentMode.value })
-  // 新会话第一次发送后 store 才生成 id，把 URL 同步过去
+  // 还没选会话就直接发送时，store 会先创建会话再把 id 同步到 URL
   if (chat.activeId && chat.activeId !== sessionId.value) {
     router.replace({ name: 'chat', params: { sessionId: chat.activeId } })
   }

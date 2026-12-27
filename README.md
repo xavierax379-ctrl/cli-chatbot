@@ -8,10 +8,10 @@
 
 - **普通对话**：`/chat`（一次性）与 `/chat/stream`（流式，前端逐字渲染）
 - **Agent 模式**：`/agent` 带 `search_web` 工具循环，最多 5 轮，响应含 `steps`（搜索过程）与 `sources`（来源链接）
-- **会话管理**：列表、新建、切换、删除；历史消息持久化到 SQLite（SQLAlchemy ORM）
+- **会话管理**：列表、新建、切换、删除；新建会话立即保存，删除会连同消息一起删除；历史消息持久化到 SQLite（SQLAlchemy ORM）
 - **历史搜索**：`GET /sessions/{id}/messages?keyword=` 按关键词过滤
 - **前端页面**：`/chat/:sessionId?`、`/sessions`、404 页；窄屏可用
-- **离线测试**：49 个用例，不联网、不需要真实 API Key
+- **离线测试**：55 个用例，不联网、不需要真实 API Key
 
 ## 目录结构
 
@@ -21,12 +21,12 @@
     │   │   ├── app/             # main（路由）/ agent / tools / store / models / schemas / deps
     │   │   ├── config.py        # 全部可变配置
     │   │   └── llm.py           # 模型调用封装
-    │   ├── tests/               # 49 个离线测试
+    │   ├── tests/               # 55 个离线测试
     │   ├── pyproject.toml
     │   └── README.md            # 后端详细文档（接口、数据库、Agent 说明）
     └── frontend/                # Vue 3 前端
         ├── src/
-    │   ├── api/             # base.js（接口前缀）/ client.js（统一请求）/ stream.js（流式读取）
+        │   ├── api/             # base.js（接口前缀）/ client.js（统一请求）/ stream.js（流式读取）
         │   ├── stores/          # chat.js（Pinia：会话、消息、steps/sources）
         │   ├── router/          # 路由表
         │   ├── components/      # SessionList / MessageList / MessageItem / MessageInput / AgentSteps
@@ -46,7 +46,7 @@
 
 - 服务：http://127.0.0.1:8000
 - 接口文档：http://127.0.0.1:8000/docs
-- 测试：`pytest`（49 个用例，离线）
+- 测试：`pytest`（55 个用例，离线）
 
 ## 前端
 
@@ -75,10 +75,10 @@
 
 ## 使用说明
 
-1. 打开页面，默认进入 `/chat`；左侧是会话列表，点「＋ 新建会话」可以开新会话
+1. 打开页面，默认进入 `/chat`；左侧是会话列表，点「＋ 新建会话」会立即保存一个新会话（刷新后仍在）
 2. 输入框发送消息：默认走 `/chat/stream`，回复逐字出现；发送中按钮变成「停止」（AbortController）
 3. 勾选 **Agent 模式** 后走 `/agent`：模型可能先搜索，页面会显示「已搜索：关键词（N 条）」和可点击的来源
-4. 顶部「会话」页可以查看/删除所有会话；删除后消息记录一并清空
+4. 顶部「会话」页可以查看/删除所有会话；删除会话会连同消息一起删除，刷新后不会恢复
 
 ## 配置（backend/.env）
 
@@ -98,5 +98,5 @@
     cd backend
     pytest
 
-49 个用例全部离线：API 用 `TestClient` + 假模型客户端；Agent 用脚本化模型（先 tool_calls 再回答）；
+55 个用例全部离线：API 用 `TestClient` + 假模型客户端；Agent 用脚本化模型（先 tool_calls 再回答）；
 数据库用 `tmp_path` 下的独立 SQLite 文件。

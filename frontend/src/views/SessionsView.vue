@@ -15,13 +15,13 @@ function open(id) {
   router.push({ name: 'chat', params: { sessionId: id } })
 }
 
-function create() {
-  const id = chat.createSession()
-  router.push({ name: 'chat', params: { sessionId: id } })
+async function create() {
+  const id = await chat.createSession()
+  if (id) router.push({ name: 'chat', params: { sessionId: id } })
 }
 
 async function remove(id) {
-  if (confirm(`删除会话 ${id}？删除后消息记录也会一起清空。`)) {
+  if (confirm(`删除会话 ${id}？会话和里面的消息都会被删除，且无法恢复。`)) {
     await chat.removeSession(id)
   }
 }
@@ -45,11 +45,11 @@ async function remove(id) {
       </li>
     </ul>
 
-    <p v-else class="empty">暂无会话。去「聊天」页发一条消息就会创建。</p>
+    <p v-else class="empty">暂无会话。点「＋ 新建会话」或去「聊天」页发一条消息。</p>
 
     <p class="hint">
-      说明：会话只有发过消息才会出现在这里；直接刷新 <code>/chat/xxx</code> 不会 404，
-      后端对前端路由做了 SPA fallback。
+      说明：新建的空会话也会立即保存，刷新后仍在；删除会话会连同消息一起删除。
+      直接刷新 <code>/chat/xxx</code> 不会 404，后端对前端路由做了 SPA fallback。
     </p>
   </div>
 </template>

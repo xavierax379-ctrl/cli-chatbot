@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 from sqlalchemy import delete, func, select, update
@@ -37,6 +38,13 @@ class SessionStore:
         with self._session_factory() as db, db.begin():
             if db.get(SessionRow, session_id) is None:
                 db.add(SessionRow(id=session_id))
+
+    def create(self) -> str:
+        """新建一个空会话并立即落库，返回新 ID。"""
+        session_id = f"u{uuid.uuid4().hex[:12]}"
+        with self._session_factory() as db, db.begin():
+            db.add(SessionRow(id=session_id))
+        return session_id
 
     def append_turn(
         self,
@@ -69,6 +77,15 @@ class SessionStore:
                 raise SessionNotFound(session_id)
             db.execute(delete(MessageRow).where(MessageRow.session_id == session_id))
 
+    def delete(self, session_id: str) -> None:
+        """删除会话及其全部消息。"""
+        with self._session_factory() as db, db.begin():
+            row = db.get(SessionRow, session_id)
+            if row is None:
+                raise SessionNotFound(session_id)
+            # 关系上配置了 cascade="all, delete-orphan"，消息会一起删除
+            db.delete(row)
+
     # ---------- 读取 ----------
 
     def exists(self, session_id: str) -> bool:
@@ -90,9 +107,14 @@ class SessionStore:
             return [Message(role=row.role, content=row.content) for row in rows]
 
     def list_sessions(self) -> list[str]:
+        """按最近更新时间倒序返回会话 ID；同一秒内按 ID 排序保证结果稳定。"""
         with self._session_factory() as db:
-            rows = db.execute(select(SessionRow.id)).scalars().all()
-            return sorted(rows)
+            rows = db.execute(
+                select(SessionRow.id).order_by(
+                    SessionRow.updated_at.desc(), SessionRow.id.asc()
+                )
+            ).scalars().all()
+            return list(rows)
 
     def close(self) -> None:
         self._engine.dispose()

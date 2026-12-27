@@ -4,16 +4,16 @@
 
 ## 功能
 
-- 多会话连续对话：`session_id` 由调用方提供，同一 ID 带历史，不同 ID 互不串话
+- 多会话连续对话：调用方可以提供 `session_id`，也可以用 `POST /sessions` 生成；同一 ID 带历史，不同 ID 互不串话
 - 流式输出：`/chat/stream` 边生成边返回纯文本
-- 会话管理：列出会话、查看消息记录、清空会话
+- 会话管理：列出（最近更新在前）、新建、删除会话，查看消息记录
 - 会话与消息持久化到 SQLite（`chat.db`），服务重启后数据仍在
 - 数据库访问使用 SQLAlchemy 2.x ORM（模型见 `models.py`），一轮对话的用户消息与回复在同一事务写入
 - 历史消息支持按关键词搜索（`GET /sessions/{id}/messages?keyword=...`）
 - 内置网页聊天界面，浏览器打开 http://127.0.0.1:8000 即可使用
 - 学习功能：`/study/word` 讲解英语单词（词性、释义、搭配、例句）
 - 配置集中在 `config.py`，用 `.env` 覆盖；API Key 用 `SecretStr` 保存，不会出现在日志和响应里
-- 44 个离线单元测试，不联网、不需要真实 API Key
+- 55 个离线单元测试，不联网、不需要真实 API Key
 
 ## 目录结构
 
@@ -32,7 +32,7 @@
     │   ├── config.py            # 全部可变配置
     │   ├── llm.py               # 大模型调用封装（流式 / 非流式）
     │   └── cli.py               # 命令行版（上一版作业，仍可运行）
-    ├── tests/                   # 44 个离线测试
+    ├── tests/                   # 55 个离线测试
     ├── pyproject.toml
     ├── requirements.txt
     └── requirements-dev.txt
@@ -72,19 +72,20 @@
 
 ## 网页界面
 
-启动服务后直接访问 http://127.0.0.1:8000（不是 `/docs`，就是根路径），会打开聊天页面：
+启动服务后直接访问 http://127.0.0.1:8000（不是 `/docs`，就是根路径），会打开 Vue 3 聊天界面（源码在同仓库的 `frontend/`，构建产物在 `frontend/dist`）：
 
     uvicorn chatbot.app.main:app --reload
 
 页面功能：
 
 - 输入框发消息，回复通过 `/chat/stream` **逐字渲染**（不是等全部生成完才显示）
+- 勾选 Agent 模式后走 `/agent`，显示搜索步骤与可点击的来源
 - 左侧列出所有会话，点击可切换；当前会话的历史消息自动加载
-- 「＋ 新建会话」生成新的 `session_id`；「清空当前会话」调用 `DELETE /sessions/{id}`
-- 刷新页面后仍停留在上次的会话（ID 存在 localStorage 里）
+- 「＋ 新建会话」调用 `POST /sessions` 立即持久化；删除会话调用 `DELETE /sessions/{id}`，会话和消息一起删除
+- 刷新页面后新会话仍在、删除的会话不会恢复；当前会话 ID 保存在 URL（`/chat/:sessionId?`）里
+- 顶部「会话」页可以查看、打开、新建、删除所有会话
 
-实现说明：单个 `index.html`，内联 CSS 与原生 JS，没有引入任何框架或 CDN。
-前端只调用 HTTP 接口，不直接接触数据库，也不含任何密钥——key 只在服务端 `.env` 里。
+前端开发与生产构建见仓库根目录 `README.md`。后端检测到 `frontend/dist` 时会托管它并做 SPA fallback；没有构建产物时回退到旧的单页 `app/static/index.html`。前端只调用 HTTP 接口，不直接接触数据库，也不含任何密钥——key 只在服务端 `.env` 里。
 
 ## 数据库
 
@@ -198,6 +199,16 @@ ORDER BY messages.id
 
     {"sessions": ["u1", "u2"]}
 
+按最近更新时间倒序返回（刚新建或刚聊过的会话在前，同一秒内按 ID 排序）。新建但还没发过消息的会话同样会出现在列表里。
+
+### POST /sessions — 新建会话
+
+    curl -X POST http://127.0.0.1:8000/sessions
+
+    {"session_id": "u607d6f80ed70"}
+
+返回 `201 Created`，新会话立即写入数据库。之后用这个 `session_id` 调 `/chat`、`/chat/stream` 或 `/agent`；即使一直没发消息，刷新页面或重启服务后它仍在列表里。
+
 ### GET /sessions/{session_id}/messages — 消息记录
 
     curl http://127.0.0.1:8000/sessions/u1/messages
@@ -222,11 +233,11 @@ ORDER BY messages.id
 过滤只作用于当前会话，返回结果仍保持原对话顺序；实现用的是 SQLAlchemy 的
 `select(...).where(Message.content.contains(keyword, autoescape=True))`。
 
-### DELETE /sessions/{session_id} — 清空会话
+### DELETE /sessions/{session_id} — 删除会话
 
     curl -X DELETE http://127.0.0.1:8000/sessions/u1
 
-返回 `204 No Content`。清空后会话仍然存在，消息记录为空数组，可以继续用同一个 `session_id` 对话。
+返回 `204 No Content`。该会话及其全部消息一起删除，刷新后不会再出现在列表里；之后再查询它的消息返回 `404`。注意：这是删除操作，不是清空消息。
 
 ### POST /study/word — 学习功能：单词讲解
 
@@ -249,7 +260,7 @@ ORDER BY messages.id
 
 | 状态码 | 场景 |
 | --- | --- |
-| `404` | 查询或清空不存在的会话 |
+| `404` | 查询或删除不存在的会话 |
 | `422` | 消息为空 / 只有空白字符，或 `session_id` 为空 |
 | `502` | 上游模型调用失败（网络、鉴权、限流等），响应里只给出异常类型，不含密钥 |
 
@@ -257,12 +268,13 @@ ORDER BY messages.id
 
     pytest
 
-44 个用例，全部离线：API 测试用 `TestClient` 发请求，`tests/fake_model.py` 替换模型客户端；
+55 个用例，全部离线：API 测试用 `TestClient` 发请求，`tests/fake_model.py` 替换模型客户端；
 数据库测试用 `tmp_path` 下的独立 `.db` 文件，不碰开发机的 `chat.db` 与 `.env`。
 
-- `tests/test_db.py`：建表、一轮对话成对写入、会话隔离、清空、不存在的会话抛错、重开连接后数据仍在、**事务回滚（失败不留半轮）**、关键词查询与通配符转义
+- `tests/test_db.py`：建表、一轮对话成对写入、会话隔离、新建空会话持久化、删除会话级联删消息、列表按最近更新排序、清空、不存在的会话抛错、重开连接后数据仍在、**事务回滚（失败不留半轮）**、关键词查询与通配符转义
 - `tests/test_api_chat.py`：同会话连续对话、跨会话隔离、空消息被拒、模型异常回滚、单词讲解接口
-- `tests/test_api_sessions.py`：会话列表、消息顺序、清空、404、**keyword 过滤（命中 / 全部 / 无匹配 / 跨会话隔离）**
+- `tests/test_api_sessions.py`：会话列表、新建（持久化 / 唯一 ID）、删除（消息级联 / 只删目标 / 404）、消息顺序、**keyword 过滤（命中 / 全部 / 无匹配 / 跨会话隔离）**
+- `tests/test_agent.py`：Agent 循环、搜索失败降级、`max_steps` 收口、接口返回 `steps`/`sources`、失败不留半轮
 - `tests/test_api_stream.py`：模型收到 `stream=True`、流式内容正确、完整回复写入历史
 - `tests/test_web.py`：首页返回 index.html、静态挂载不影响接口、页面不含密钥
 - `tests/test_config.py`、`tests/test_llm.py`：配置校验与模型调用参数（上一版作业）
@@ -273,7 +285,8 @@ ORDER BY messages.id
 - **一轮对话一个事务**：`store.append_turn()` 把用户消息和机器人回复放在同一个 `db.begin()` 里写入，任一条失败就整体回滚，不会出现"只有提问、没有回答"的半轮历史（`tests/test_db.py::test_failed_turn_leaves_no_partial_history`）。
 - **依赖注入便于测试**：`app/deps.py` 提供 `get_store` / `get_client`，测试里用 `app.dependency_overrides` 整包替换成假实现，所以测试完全不联网。
 - **流式结束才写历史**：`/chat/stream` 在生成器里边发边累加，正常结束才把整轮写入会话；中途失败则什么都不写，保证 user / assistant 成对。
-- **静态挂载放在路由之后**：`app.mount("/", StaticFiles(...))` 会匹配所有路径，必须写在所有接口之后，否则 `/chat` 等会被静态目录"吞掉"返回 404（`tests/test_web.py` 有此断言）。
+- **静态托管放在路由之后**：`frontend/dist` 存在时挂载 `/assets` 并注册 SPA fallback，否则回退到旧的 `app/static`；兜底路由必须写在所有接口之后，否则 `/chat` 等会被吞掉（`tests/test_web.py` 有此断言）。
+- **会话生命周期**：`create()` 立即写入 `sessions` 行；`delete()` 删除会话并级联删除消息；`clear()` 保留为只清消息的底层能力；`list_sessions()` 按 `updated_at` 倒序。
 - **数据库路径来自配置**：`get_store()` 用 `lru_cache` 懒加载，路径取 `CHATBOT_DB_PATH`，既不会在 import 时建库文件，也不会退化成内存库。
 
 ## 在 Windows PowerShell 里调用
