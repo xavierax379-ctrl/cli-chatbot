@@ -1,7 +1,8 @@
 """SQLAlchemy 引擎与会话工厂。
 
 create_all 只创建**缺失**的表（checkfirst 默认 True），
-绝不 DROP、不 TRUNCATE，所以已有数据不会丢。
+绝不 DROP、不 TRUNCATE，所以已有数据不会丢；
+对已有 `sessions` 表缺少的 `title` 列做一次轻量、只增不改的补列迁移。
 """
 
 from __future__ import annotations
@@ -14,6 +15,18 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
 from chatbot.app.models import Base
+
+
+def _ensure_sessions_title(engine: Engine) -> None:
+    """兼容旧数据库：已有 sessions 表没有 title 列时补上，原数据保持不变。"""
+    with engine.begin() as conn:
+        columns = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(sessions)")
+        }
+        if columns and "title" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''"
+            )
 
 
 def build_engine(db_path: str | Path) -> Engine:
@@ -40,4 +53,6 @@ def build_engine(db_path: str | Path) -> Engine:
 
     # 只建缺失的表；已有表和数据原样保留
     Base.metadata.create_all(engine)
+    # create_all 不会给已有表加列，旧库的会话名称列需要单独补齐
+    _ensure_sessions_title(engine)
     return engine

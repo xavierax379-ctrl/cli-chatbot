@@ -59,13 +59,35 @@ class Message(BaseModel):
 
 
 class SessionList(BaseModel):
+    """会话列表；titles 仅在 ?with_titles=1 时返回，默认响应保持旧结构。"""
+
     sessions: list[str]
+    titles: dict[str, str] | None = None
 
 
 class SessionCreated(BaseModel):
     """POST /sessions 的响应：新会话的 ID。"""
 
     session_id: str
+
+
+class SessionRename(BaseModel):
+    """PATCH /sessions/{id} 的请求体：新名称；空字符串表示清除自定义名称。"""
+
+    title: str = Field(max_length=50)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        """先去掉首尾空白，再按 50 字上限校验。"""
+        return value.strip() if isinstance(value, str) else value
+
+
+class SessionRenamed(BaseModel):
+    """重命名后的会话信息。"""
+
+    session_id: str
+    title: str
 
 
 class MessageList(BaseModel):
@@ -84,6 +106,7 @@ class FavoriteItem(BaseModel):
 
     message_id: int
     session_id: str
+    session_title: str = ""
     question: str = ""
     answer: str
     created_at: str

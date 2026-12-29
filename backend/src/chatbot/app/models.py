@@ -1,7 +1,7 @@
 """SQLAlchemy 2.x ORM 模型：会话、消息与回答收藏。
 
-表名、列名、类型与第四次作业的建表语句（db.py 里的 SCHEMA）完全一致，
-所以可以直接读取已有的 chat.db，不需要迁移数据。
+前两张表的既有列与第四次作业的建表语句（db.py 里的 SCHEMA）一致，可以直接读取已有 chat.db；
+新增的 `sessions.title` 与 `favorites` 表会在启动时自动补齐，不需要手工迁移。
 """
 
 from __future__ import annotations
@@ -20,6 +20,10 @@ class Session(Base):
     __tablename__ = "sessions"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # 用户手动设置的名称；空字符串表示未命名，前端回退显示会话 ID
+    title: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
     created_at: Mapped[str] = mapped_column(Text, server_default=text("(datetime('now'))"))
     updated_at: Mapped[str] = mapped_column(Text, server_default=text("(datetime('now'))"))
 

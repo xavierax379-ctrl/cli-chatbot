@@ -52,7 +52,18 @@ function formatTime(value) {
     <ul v-else-if="chat.favorites.length" class="list">
       <li v-for="item in chat.favorites" :key="item.message_id" class="card">
         <div class="meta">
-          <span class="session" title="所属会话">会话 {{ item.session_id }}</span>
+          <span
+            class="session"
+            :title="
+              item.session_title
+                ? `会话：${item.session_title}（${item.session_id}）`
+                : `会话：${item.session_id}`
+            "
+          >
+            <span class="session-label">会话</span>
+            <span class="session-name">{{ item.session_title || item.session_id }}</span>
+            <span v-if="item.session_title" class="session-id">{{ item.session_id }}</span>
+          </span>
           <span class="time">收藏于 {{ formatTime(item.created_at) }}</span>
         </div>
 
@@ -168,12 +179,34 @@ h1 {
 }
 
 .session {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #4b5563;
+}
+
+.session-label {
+  flex: none;
+}
+
+.session-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #4b5563;
+  color: #374151;
+}
+
+.session-id {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #9ca3af;
 }
 
 .time {

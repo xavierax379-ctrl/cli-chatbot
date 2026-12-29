@@ -1,28 +1,49 @@
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import InlineRename from '@/components/InlineRename.vue'
 import { useChatStore } from '@/stores/chat'
 
 const chat = useChatStore()
 const router = useRouter()
+const editingId = ref('')
 
 onMounted(() => {
   if (!chat.sessions.length) chat.loadSessions()
 })
 
 function open(id) {
+  editingId.value = ''
   router.push({ name: 'chat', params: { sessionId: id } })
 }
 
 async function create() {
+  editingId.value = ''
   const id = await chat.createSession()
   if (id) router.push({ name: 'chat', params: { sessionId: id } })
 }
 
-async function remove(id) {
-  if (confirm(`删除会话 ${id}？会话和里面的消息都会被删除，且无法恢复。`)) {
-    await chat.removeSession(id)
+function label(session) {
+  return session.title ? `${session.title}（${session.id}）` : session.id
+}
+
+function startRename(session) {
+  editingId.value = session.id
+}
+
+function cancelRename() {
+  editingId.value = ''
+}
+
+async function saveTitle(session, title) {
+  if (await chat.renameSession(session.id, title)) editingId.value = ''
+}
+
+async function remove(session) {
+  if (confirm(`删除会话 ${label(session)}？会话和里面的消息都会被删除，且无法恢复。`)) {
+    if (editingId.value === session.id) editingId.value = ''
+    await chat.removeSession(session.id)
   }
 }
 </script>
@@ -37,18 +58,29 @@ async function remove(id) {
     <p v-if="chat.error" class="error">{{ chat.error }}</p>
 
     <ul v-if="chat.sessions.length" class="list">
-      <li v-for="session in chat.sessions" :key="session.id">
-        <button class="open" type="button" @click="open(session.id)">
-          {{ session.id }}
-        </button>
-        <button class="remove" type="button" @click="remove(session.id)">删除</button>
+      <li v-for="session in chat.sessions" :key="session.id" :data-session-id="session.id">
+        <InlineRename
+          v-if="editingId === session.id"
+          :initial="session.title || ''"
+          @save="saveTitle(session, $event)"
+          @cancel="cancelRename"
+        />
+        <template v-else>
+          <button class="open" type="button" :title="label(session)" @click="open(session.id)">
+            <span class="name">{{ session.title || session.id }}</span>
+            <span v-if="session.title" class="sid">ID {{ session.id }}</span>
+          </button>
+          <button class="rename-btn" type="button" @click="startRename(session)">重命名</button>
+          <button class="remove" type="button" @click="remove(session)">删除</button>
+        </template>
       </li>
     </ul>
 
     <p v-else class="empty">暂无会话。点「＋ 新建会话」或去「聊天」页发一条消息。</p>
 
     <p class="hint">
-      说明：新建的空会话也会立即保存，刷新后仍在；删除会话会连同消息一起删除。
+      说明：新建的空会话也会立即保存，刷新后仍在；在左侧会话栏点 ✎，或在聊天页标题旁点「重命名」，
+      都可以手动命名会话；名称留空会恢复显示会话 ID。删除会话会连同消息和收藏一起删除。
       直接刷新 <code>/chat/xxx</code> 不会 404，后端对前端路由做了 SPA fallback。
     </p>
   </div>
@@ -125,13 +157,46 @@ h1 {
   text-align: left;
   color: #1d4ed8;
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.name {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.sid {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
 .open:hover {
   text-decoration: underline;
+}
+
+.rename-btn {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d4ed8;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.rename-btn:hover {
+  background: #eff6ff;
 }
 
 .remove {
@@ -167,5 +232,21 @@ code {
   padding: 1px 5px;
   border-radius: 5px;
   background: #f3f4f6;
+}
+
+@media (max-width: 600px) {
+  .sessions-view {
+    padding: 20px 14px 48px;
+  }
+
+  .list li {
+    gap: 6px;
+    padding: 9px 10px;
+  }
+
+  .rename-btn,
+  .remove {
+    padding: 4px 8px;
+  }
 }
 </style>

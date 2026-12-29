@@ -13,15 +13,17 @@ from chatbot.app.store import SessionNotFound, SessionStore
 
 
 def test_tables_created(tmp_path):
-    """建表成功：sessions 与 messages 都在。"""
+    """建表成功：sessions（含 title）、messages 与 favorites 都在。"""
     db_path = tmp_path / "fresh.db"
     SessionStore(db_path).close()
 
     conn = sqlite3.connect(db_path)
     names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    session_columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
     conn.close()
 
     assert {"sessions", "messages"} <= names
+    assert "title" in session_columns
 
 
 def test_turn_is_written_as_a_pair(tmp_path):
@@ -135,6 +137,78 @@ def test_favorite_survives_reopen_and_delete_cascades(tmp_path):
     second.close()
 
 
+def test_rename_persists_and_does_not_reorder(tmp_path):
+    """名称落盘、重开仍在；仅改名不改变会话的最近更新时间顺序。"""
+    db_path = tmp_path / "chat.db"
+    store = SessionStore(db_path)
+    store.append_turn("older", "hi", "hello")
+    store.append_turn("newer", "hi", "hello")
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE sessions SET updated_at='2026-01-01 00:00:00' WHERE id='older'")
+    conn.execute("UPDATE sessions SET updated_at='2026-06-01 00:00:00' WHERE id='newer'")
+    conn.commit()
+    conn.close()
+
+    assert store.list_sessions() == ["newer", "older"]
+    assert store.rename("older", "  旧会话  ") == "旧会话"
+    assert store.list_sessions() == ["newer", "older"]
+    assert store.session_titles(["older", "newer"]) == {"older": "旧会话", "newer": ""}
+    store.close()
+
+    reopened = SessionStore(db_path)
+    assert reopened.session_titles(["older"]) == {"older": "旧会话"}
+    assert [m.content for m in reopened.messages("older")] == ["hi", "hello"]
+    reopened.close()
+
+
+def test_legacy_database_gets_title_column(tmp_path):
+    """旧版 sessions 表没有 title：启动时自动补列，旧会话与消息保持可读。"""
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (
+            id TEXT PRIMARY KEY,
+            created_at TEXT DEFAULT (datetime('now')),
+            updated_at TEXT DEFAULT (datetime('now'))
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+            content TEXT NOT NULL,
+            created_at TEXT DEFAULT (datetime('now'))
+        );
+        INSERT INTO sessions (id, created_at, updated_at)
+            VALUES ('legacy', '2026-01-01 00:00:00', '2026-01-02 00:00:00');
+        INSERT INTO messages (session_id, role, content)
+            VALUES ('legacy', 'user', '旧问题'), ('legacy', 'assistant', '旧回答');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = SessionStore(db_path)
+    assert store.list_sessions() == ["legacy"]
+    assert store.session_titles() == {"legacy": ""}
+    assert [m.content for m in store.messages("legacy")] == ["旧问题", "旧回答"]
+    assert store.rename("legacy", "旧会话") == "旧会话"
+    store.close()
+
+    reopened = SessionStore(db_path)
+    assert reopened.session_titles() == {"legacy": "旧会话"}
+    assert [m.content for m in reopened.messages("legacy")] == ["旧问题", "旧回答"]
+    reopened.close()
+
+    conn = sqlite3.connect(db_path)
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(sessions)")]
+    names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    assert columns.count("title") == 1
+    assert "favorites" in names
+
+
 def test_unknown_session_raises(tmp_path):
     """不存在的会话抛 SessionNotFound（路由层翻成 404）。"""
     store = SessionStore(tmp_path / "chat.db")
@@ -144,6 +218,8 @@ def test_unknown_session_raises(tmp_path):
         store.clear("nobody")
     with pytest.raises(SessionNotFound):
         store.delete("nobody")
+    with pytest.raises(SessionNotFound):
+        store.rename("nobody", "新名字")
     store.close()
 
 

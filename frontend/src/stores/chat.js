@@ -5,7 +5,7 @@ import { api } from '@/api/client'
 import { streamChat } from '@/api/stream'
 
 /**
- * 聊天状态集中在这里：会话、当前会话、消息、加载/错误、Agent 步骤与来源。
+ * 聊天状态集中在这里：会话（含手动名称）、当前会话、消息、收藏、加载/错误、Agent 步骤与来源。
  * 组件只读写 store，不互相传大对象。
  */
 export const useChatStore = defineStore('chat', () => {
@@ -29,7 +29,8 @@ export const useChatStore = defineStore('chat', () => {
   async function loadSessions() {
     try {
       const data = await api.listSessions()
-      sessions.value = (data.sessions || []).map((id) => ({ id }))
+      const titles = data.titles || {}
+      sessions.value = (data.sessions || []).map((id) => ({ id, title: titles[id] || '' }))
     } catch (e) {
       error.value = e.message || '加载会话失败'
     }
@@ -61,7 +62,7 @@ export const useChatStore = defineStore('chat', () => {
       const sessionId = data.session_id
       if (!sessionId) throw new Error('后端没有返回会话 ID')
       if (!sessions.value.some((item) => item.id === sessionId)) {
-        sessions.value.unshift({ id: sessionId })
+        sessions.value.unshift({ id: sessionId, title: '' })
       }
       activeId.value = sessionId
       messages.value = []
@@ -71,6 +72,24 @@ export const useChatStore = defineStore('chat', () => {
     } catch (e) {
       error.value = e.message || '新建会话失败'
       return ''
+    }
+  }
+
+  /** 手动命名会话；失败时返回 false 并保留编辑状态，由调用方决定是否关闭输入框。 */
+  async function renameSession(id, title) {
+    if (!id) return false
+    error.value = ''
+    try {
+      const data = await api.renameSession(id, title)
+      const session = sessions.value.find((item) => item.id === id)
+      if (session) session.title = data.title || ''
+      favorites.value.forEach((item) => {
+        if (item.session_id === id) item.session_title = data.title || ''
+      })
+      return true
+    } catch (e) {
+      error.value = e.message || '重命名失败'
+      return false
     }
   }
 
@@ -245,6 +264,7 @@ export const useChatStore = defineStore('chat', () => {
     loadSessions,
     loadMessages,
     createSession,
+    renameSession,
     removeSession,
     loadFavorites,
     addFavorite,

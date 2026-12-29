@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import AgentSteps from '@/components/AgentSteps.vue'
+import InlineRename from '@/components/InlineRename.vue'
 import MessageInput from '@/components/MessageInput.vue'
 import MessageList from '@/components/MessageList.vue'
 import SessionList from '@/components/SessionList.vue'
@@ -13,6 +14,7 @@ const router = useRouter()
 const chat = useChatStore()
 
 const agentMode = ref(false)
+const editingTitle = ref(false)
 
 const sessionId = computed(() =>
   typeof route.params.sessionId === 'string' ? route.params.sessionId : '',
@@ -20,6 +22,16 @@ const sessionId = computed(() =>
 const highlightId = computed(() =>
   typeof route.query.message === 'string' ? route.query.message : '',
 )
+const sessionTitle = computed(() => {
+  if (!chat.activeId) return '新会话'
+  return chat.activeSession?.title || chat.activeId
+})
+const fullSessionLabel = computed(() => {
+  if (!chat.activeId) return '新会话'
+  return chat.activeSession?.title
+    ? `${chat.activeSession.title}（${chat.activeId}）`
+    : chat.activeId
+})
 
 function findMessageEl(id) {
   return (
@@ -63,6 +75,9 @@ watch([sessionId, highlightId], async ([id]) => {
   if (id !== chat.activeId) await chat.loadMessages(id)
   if (highlightId.value) await scrollToHighlight()
 })
+watch(sessionId, () => {
+  editingTitle.value = false
+})
 
 function selectSession(id) {
   router.push({ name: 'chat', params: { sessionId: id } })
@@ -99,6 +114,19 @@ async function send(text) {
 function toggleFavorite(message) {
   chat.toggleFavorite(message)
 }
+
+function renameFromList(id, title) {
+  chat.renameSession(id, title)
+}
+
+function startRenameTitle() {
+  if (chat.activeId) editingTitle.value = true
+}
+
+async function saveTitle(title) {
+  if (!chat.activeId) return
+  if (await chat.renameSession(chat.activeId, title)) editingTitle.value = false
+}
 </script>
 
 <template>
@@ -110,11 +138,40 @@ function toggleFavorite(message) {
       @select="selectSession"
       @create="createSession"
       @remove="removeSession"
+      @rename="renameFromList"
     />
 
     <section class="panel">
       <header class="panel-head">
-        <h1>{{ chat.activeId || '新会话' }}</h1>
+        <div class="title-area">
+          <InlineRename
+            v-if="editingTitle"
+            :initial="chat.activeSession?.title || ''"
+            @save="saveTitle"
+            @cancel="editingTitle = false"
+          />
+          <template v-else>
+            <div class="title-text">
+              <h1 :title="fullSessionLabel">{{ sessionTitle }}</h1>
+              <span
+                v-if="chat.activeSession?.title"
+                class="head-id"
+                :title="`会话 ID：${chat.activeId}`"
+              >
+                {{ chat.activeId }}
+              </span>
+            </div>
+            <button
+              v-if="chat.activeId && chat.activeSession"
+              class="rename-open"
+              type="button"
+              title="重命名当前会话"
+              @click="startRenameTitle"
+            >
+              <span aria-hidden="true">✎</span> 重命名
+            </button>
+          </template>
+        </div>
         <span class="mode" :class="{ agent: agentMode }">
           {{ agentMode ? 'Agent 模式' : '普通对话' }}
         </span>
@@ -163,13 +220,58 @@ function toggleFavorite(message) {
   border-bottom: 1px solid #e5e7eb;
 }
 
+.title-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 h1 {
+  min-width: 0;
   margin: 0;
   font-size: 16px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.head-id {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.rename-open {
+  flex: none;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #6b7280;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rename-open:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 .mode {
@@ -199,6 +301,15 @@ h1 {
   .chat-view {
     flex-direction: column;
     height: calc(100vh - 57px);
+  }
+
+  .panel-head {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .rename-open {
+    padding: 3px 6px;
   }
 }
 </style>

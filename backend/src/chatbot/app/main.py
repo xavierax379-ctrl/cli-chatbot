@@ -21,6 +21,8 @@ from chatbot.app.schemas import (
     MessageList,
     SessionCreated,
     SessionList,
+    SessionRename,
+    SessionRenamed,
     WordRequest,
     WordResponse,
 )
@@ -71,10 +73,19 @@ def chat(
     return ChatResponse(session_id=session_id, reply=reply)
 
 
-@app.get("/sessions", response_model=SessionList)
-def list_sessions(store: SessionStore = Depends(get_store)) -> SessionList:
-    """列出所有会话 ID（最近更新的在前）。"""
-    return SessionList(sessions=store.list_sessions())
+@app.get("/sessions", response_model=SessionList, response_model_exclude_none=True)
+def list_sessions(
+    with_titles: bool = Query(
+        default=False,
+        description="为 true 时在 titles 中附带每个会话的自定义名称",
+    ),
+    store: SessionStore = Depends(get_store),
+) -> SessionList:
+    """列出所有会话 ID（最近更新的在前）；with_titles=1 时附带名称映射。"""
+    session_ids = store.list_sessions()
+    if not with_titles:
+        return SessionList(sessions=session_ids)
+    return SessionList(sessions=session_ids, titles=store.session_titles(session_ids))
 
 
 @app.post("/sessions", response_model=SessionCreated, status_code=201)
@@ -111,6 +122,20 @@ def delete_session(
         store.delete(session_id)
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="会话不存在") from exc
+
+
+@app.patch("/sessions/{session_id}", response_model=SessionRenamed)
+def rename_session(
+    session_id: str,
+    payload: SessionRename,
+    store: SessionStore = Depends(get_store),
+) -> SessionRenamed:
+    """手动命名会话；title 为空字符串时清除自定义名称（不改动会话排序）。"""
+    try:
+        title = store.rename(session_id, payload.title)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail="会话不存在") from exc
+    return SessionRenamed(session_id=session_id, title=title)
 
 
 @app.get("/favorites", response_model=FavoriteList)

@@ -31,8 +31,13 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  listSessions: () => request('/sessions'),
+  listSessions: () => request('/sessions?with_titles=1'),
   createSession: () => request('/sessions', { method: 'POST' }),
+  renameSession: (sessionId, title) =>
+    request(`/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
   listMessages: (sessionId) => request(`/sessions/${encodeURIComponent(sessionId)}/messages`),
   deleteSession: (sessionId) =>
     request(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),

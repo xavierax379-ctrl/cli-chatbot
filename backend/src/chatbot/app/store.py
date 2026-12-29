@@ -1,6 +1,6 @@
 """会话存储：SQLAlchemy ORM 实现。
 
-所有会话读写都集中在这里，路由只调用这些方法。
+所有会话、消息与收藏的读写都集中在这里，路由只调用这些方法。
 一轮对话（用户消息 + 机器人回复）由 append_turn() 在同一个事务里写入，
 要么都成功，要么都不写，不会留下半轮对话。
 """
@@ -95,6 +95,19 @@ class SessionStore:
             # 关系上配置了 cascade="all, delete-orphan"，消息会一起删除
             db.delete(row)
 
+    def rename(self, session_id: str, title: str) -> str:
+        """手动命名会话，返回去除首尾空白后的名称；空字符串表示恢复默认显示。
+
+        重命名不触碰 updated_at，避免仅因改名改变会话列表顺序。
+        """
+        title = title.strip()
+        with self._session_factory() as db, db.begin():
+            row = db.get(SessionRow, session_id)
+            if row is None:
+                raise SessionNotFound(session_id)
+            row.title = title
+        return title
+
     def add_favorite(self, message_id: int) -> tuple[FavoriteItem, bool]:
         """收藏一条助手回答；已收藏时保持幂等，返回 (收藏项, 是否新建)。"""
         with self._session_factory() as db, db.begin():
@@ -182,6 +195,16 @@ class SessionStore:
             ).scalars().all()
             return list(rows)
 
+    def session_titles(self, session_ids: list[str] | None = None) -> dict[str, str]:
+        """返回会话名称映射；传 session_ids 时只查这些会话。"""
+        with self._session_factory() as db:
+            stmt = select(SessionRow.id, SessionRow.title)
+            if session_ids is not None:
+                if not session_ids:
+                    return {}
+                stmt = stmt.where(SessionRow.id.in_(session_ids))
+            return {session_id: title for session_id, title in db.execute(stmt).all()}
+
     def close(self) -> None:
         self._engine.dispose()
 
@@ -191,6 +214,7 @@ class SessionStore:
         message = db.get(MessageRow, favorite.message_id)
         if message is None:
             raise MessageNotFound(favorite.message_id)
+        session = db.get(SessionRow, favorite.session_id)
         question = db.execute(
             select(MessageRow.content)
             .where(
@@ -204,6 +228,7 @@ class SessionStore:
         return FavoriteItem(
             message_id=favorite.message_id,
             session_id=favorite.session_id,
+            session_title=session.title if session is not None else "",
             question=question or "",
             answer=message.content,
             created_at=favorite.created_at,
