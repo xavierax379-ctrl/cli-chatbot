@@ -8,6 +8,8 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
 })
 
+defineEmits(['favorite'])
+
 const box = ref(null)
 
 function scrollToBottom() {
@@ -27,7 +29,12 @@ const showEmpty = () => props.messages.length === 0 && !props.loading
   <div ref="box" class="messages">
     <p v-if="showEmpty()" class="empty">还没有消息，发一条试试。</p>
 
-    <MessageItem v-for="(message, index) in messages" :key="index" :message="message" />
+    <MessageItem
+      v-for="(message, index) in messages"
+      :key="index"
+      :message="message"
+      @favorite="$emit('favorite', $event)"
+    />
 
     <p v-if="loading" class="thinking">
       <span class="dots">●</span> 正在思考…

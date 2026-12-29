@@ -9,6 +9,7 @@ import { RouterLink, RouterView } from 'vue-router'
       <nav class="nav">
         <RouterLink :to="{ name: 'chat' }">聊天</RouterLink>
         <RouterLink :to="{ name: 'sessions' }">会话</RouterLink>
+        <RouterLink :to="{ name: 'favorites' }">收藏</RouterLink>
       </nav>
     </header>
 

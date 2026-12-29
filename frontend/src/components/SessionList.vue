@@ -1,7 +1,10 @@
 <script setup>
+import { RouterLink } from 'vue-router'
+
 defineProps({
   sessions: { type: Array, default: () => [] },
   activeId: { type: String, default: '' },
+  favoritesCount: { type: Number, default: 0 },
 })
 
 defineEmits(['select', 'create', 'remove'])
@@ -23,6 +26,14 @@ defineEmits(['select', 'create', 'remove'])
     </ul>
 
     <p v-else class="empty">还没有会话</p>
+
+    <div class="sidebar-foot">
+      <RouterLink class="favorites-link" :to="{ name: 'favorites' }" title="查看收藏的回答">
+        <span class="star" aria-hidden="true">★</span>
+        <span>我的收藏</span>
+        <span v-if="favoritesCount" class="fav-count">{{ favoritesCount }}</span>
+      </RouterLink>
+    </div>
   </aside>
 </template>
 
@@ -36,16 +47,18 @@ defineEmits(['select', 'create', 'remove'])
   padding: 12px;
   background: #ffffff;
   border-right: 1px solid #e5e7eb;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .new-btn {
+  flex: none;
   padding: 8px 10px;
   border: 1px dashed #c7d2fe;
   border-radius: 10px;
   background: #eef2ff;
   color: #3730a3;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .new-btn:hover {
@@ -58,6 +71,10 @@ defineEmits(['select', 'create', 'remove'])
   list-style: none;
   display: grid;
   gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
 }
 
 .list li {
@@ -118,23 +135,92 @@ defineEmits(['select', 'create', 'remove'])
   color: #9ca3af;
 }
 
+.sidebar-foot {
+  flex: none;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.favorites-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #4b5563;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.favorites-link:hover {
+  color: #92400e;
+  background: #fffbeb;
+}
+
+.favorites-link .star {
+  color: #f59e0b;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.fav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 12px;
+  text-align: center;
+}
+
 @media (max-width: 720px) {
   .sessions {
     width: 100%;
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
     align-items: center;
-    overflow-x: auto;
+    gap: 8px;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid #e5e7eb;
   }
 
+  .new-btn {
+    order: 1;
+  }
+
+  .sidebar-foot {
+    order: 2;
+    margin-top: 0;
+    padding: 0;
+    border: 0;
+  }
+
   .list {
+    order: 3;
     display: flex;
     gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
   }
 
   .list li {
     flex: none;
+  }
+
+  .empty {
+    order: 3;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .favorites-link {
+    padding: 6px 8px;
+    white-space: nowrap;
   }
 }
 </style>

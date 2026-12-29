@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, StreamingResponse
 
 from fastapi.staticfiles import StaticFiles
@@ -15,13 +15,21 @@ from chatbot.app.schemas import (
     AgentResponse,
     ChatRequest,
     ChatResponse,
+    FavoriteCreate,
+    FavoriteItem,
+    FavoriteList,
     MessageList,
     SessionCreated,
     SessionList,
     WordRequest,
     WordResponse,
 )
-from chatbot.app.store import SessionNotFound, SessionStore
+from chatbot.app.store import (
+    MessageNotFound,
+    NotAssistantMessage,
+    SessionNotFound,
+    SessionStore,
+)
 from chatbot.app.study import explain_word
 from chatbot.config import Settings, get_settings
 from chatbot.llm import ChatClient
@@ -103,6 +111,39 @@ def delete_session(
         store.delete(session_id)
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="会话不存在") from exc
+
+
+@app.get("/favorites", response_model=FavoriteList)
+def list_favorites(store: SessionStore = Depends(get_store)) -> FavoriteList:
+    """按最近收藏时间倒序返回收藏的回答（带原会话与原问题）。"""
+    return FavoriteList(favorites=store.list_favorites())
+
+
+@app.post("/favorites", response_model=FavoriteItem, status_code=201)
+def add_favorite(
+    payload: FavoriteCreate,
+    response: Response,
+    store: SessionStore = Depends(get_store),
+) -> FavoriteItem:
+    """收藏一条助手回答；重复收藏保持幂等（首次 201，再次 200）。"""
+    try:
+        item, created = store.add_favorite(payload.message_id)
+    except MessageNotFound as exc:
+        raise HTTPException(status_code=404, detail="消息不存在") from exc
+    except NotAssistantMessage as exc:
+        raise HTTPException(status_code=400, detail="只能收藏助手的回答") from exc
+    if not created:
+        response.status_code = 200
+    return item
+
+
+@app.delete("/favorites/{message_id}", status_code=204)
+def remove_favorite(
+    message_id: int,
+    store: SessionStore = Depends(get_store),
+) -> None:
+    """取消收藏；消息本来未收藏时也返回 204，重复调用安全。"""
+    store.remove_favorite(message_id)
 
 
 @app.post("/chat/stream")

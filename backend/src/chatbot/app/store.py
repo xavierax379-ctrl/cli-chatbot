@@ -14,13 +14,22 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import sessionmaker
 
 from chatbot.app.database import build_engine
+from chatbot.app.models import Favorite as FavoriteRow
 from chatbot.app.models import Message as MessageRow
 from chatbot.app.models import Session as SessionRow
-from chatbot.app.schemas import Message
+from chatbot.app.schemas import FavoriteItem, Message
 
 
 class SessionNotFound(KeyError):
     """会话不存在。路由层会把它翻成 HTTP 404。"""
+
+
+class MessageNotFound(KeyError):
+    """消息不存在（或已经随会话被删除）。"""
+
+
+class NotAssistantMessage(ValueError):
+    """只有助手回答可以被收藏。"""
 
 
 class SessionStore:
@@ -86,6 +95,33 @@ class SessionStore:
             # 关系上配置了 cascade="all, delete-orphan"，消息会一起删除
             db.delete(row)
 
+    def add_favorite(self, message_id: int) -> tuple[FavoriteItem, bool]:
+        """收藏一条助手回答；已收藏时保持幂等，返回 (收藏项, 是否新建)。"""
+        with self._session_factory() as db, db.begin():
+            message = db.get(MessageRow, message_id)
+            if message is None:
+                raise MessageNotFound(message_id)
+            if message.role != "assistant":
+                raise NotAssistantMessage(message_id)
+
+            favorite = db.execute(
+                select(FavoriteRow).where(FavoriteRow.message_id == message_id)
+            ).scalar_one_or_none()
+            created = favorite is None
+            if favorite is None:
+                favorite = FavoriteRow(
+                    message_id=message_id, session_id=message.session_id
+                )
+                db.add(favorite)
+                db.flush()
+                db.refresh(favorite)
+            return self._favorite_item(db, favorite), created
+
+    def remove_favorite(self, message_id: int) -> None:
+        """取消收藏；消息本来未收藏时也视为成功。"""
+        with self._session_factory() as db, db.begin():
+            db.execute(delete(FavoriteRow).where(FavoriteRow.message_id == message_id))
+
     # ---------- 读取 ----------
 
     def exists(self, session_id: str) -> bool:
@@ -98,13 +134,43 @@ class SessionStore:
             if db.get(SessionRow, session_id) is None:
                 raise SessionNotFound(session_id)
 
+            favorite_ids = set(
+                db.execute(
+                    select(FavoriteRow.message_id).where(
+                        FavoriteRow.session_id == session_id
+                    )
+                ).scalars().all()
+            )
             stmt = select(MessageRow).where(MessageRow.session_id == session_id)
             if keyword:
                 # contains() 编译成 LIKE '%关键词%'；autoescape 会把 % 和 _ 转义成字面量
                 stmt = stmt.where(MessageRow.content.contains(keyword, autoescape=True))
 
             rows = db.execute(stmt.order_by(MessageRow.id)).scalars().all()
-            return [Message(role=row.role, content=row.content) for row in rows]
+            return [
+                Message(
+                    id=row.id,
+                    role=row.role,
+                    content=row.content,
+                    favorite=row.id in favorite_ids,
+                )
+                for row in rows
+            ]
+
+    def list_favorites(self) -> list[FavoriteItem]:
+        """按最近收藏时间倒序返回收藏；同一秒内按收藏 ID 倒序。"""
+        with self._session_factory() as db:
+            favorites = db.execute(
+                select(FavoriteRow).order_by(
+                    FavoriteRow.created_at.desc(), FavoriteRow.id.desc()
+                )
+            ).scalars().all()
+            items: list[FavoriteItem] = []
+            for favorite in favorites:
+                if db.get(MessageRow, favorite.message_id) is None:
+                    continue
+                items.append(self._favorite_item(db, favorite))
+            return items
 
     def list_sessions(self) -> list[str]:
         """按最近更新时间倒序返回会话 ID；同一秒内按 ID 排序保证结果稳定。"""
@@ -118,3 +184,27 @@ class SessionStore:
 
     def close(self) -> None:
         self._engine.dispose()
+
+    @staticmethod
+    def _favorite_item(db, favorite: FavoriteRow) -> FavoriteItem:
+        """把一个收藏行组装成接口返回结构，并找到它前面的那条用户提问。"""
+        message = db.get(MessageRow, favorite.message_id)
+        if message is None:
+            raise MessageNotFound(favorite.message_id)
+        question = db.execute(
+            select(MessageRow.content)
+            .where(
+                MessageRow.session_id == favorite.session_id,
+                MessageRow.id < favorite.message_id,
+                MessageRow.role == "user",
+            )
+            .order_by(MessageRow.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        return FavoriteItem(
+            message_id=favorite.message_id,
+            session_id=favorite.session_id,
+            question=question or "",
+            answer=message.content,
+            created_at=favorite.created_at,
+        )

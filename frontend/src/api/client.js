@@ -46,4 +46,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ session_id: sessionId, message }),
     }),
+  listFavorites: () => request('/favorites'),
+  addFavorite: (messageId) =>
+    request('/favorites', {
+      method: 'POST',
+      body: JSON.stringify({ message_id: messageId }),
+    }),
+  removeFavorite: (messageId) =>
+    request(`/favorites/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
 }

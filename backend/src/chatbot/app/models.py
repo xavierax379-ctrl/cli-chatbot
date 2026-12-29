@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.x ORM 模型：会话与消息。
+"""SQLAlchemy 2.x ORM 模型：会话、消息与回答收藏。
 
 表名、列名、类型与第四次作业的建表语句（db.py 里的 SCHEMA）完全一致，
 所以可以直接读取已有的 chat.db，不需要迁移数据。
@@ -49,3 +49,28 @@ class Message(Base):
     created_at: Mapped[str] = mapped_column(Text, server_default=text("(datetime('now'))"))
 
     session: Mapped[Session] = relationship(back_populates="messages")
+
+    # 一条消息最多被收藏一次；删除消息时会一起删掉收藏
+    favorite: Mapped[Favorite | None] = relationship(
+        back_populates="message",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class Favorite(Base):
+    """回答收藏表：收藏的是某条 assistant 消息，并记录所属会话。"""
+
+    __tablename__ = "favorites"
+    __table_args__ = (Index("idx_favorites_session", "session_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("messages.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    session_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[str] = mapped_column(Text, server_default=text("(datetime('now'))"))
+
+    message: Mapped[Message] = relationship(back_populates="favorite")

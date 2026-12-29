@@ -50,10 +50,12 @@ class ChatResponse(BaseModel):
 
 
 class Message(BaseModel):
-    """一条对话记录。"""
+    """一条对话记录：id 用于定位/收藏，favorite 表示是否已被收藏。"""
 
+    id: int
     role: Literal["user", "assistant"]
     content: str
+    favorite: bool = False
 
 
 class SessionList(BaseModel):
@@ -69,6 +71,26 @@ class SessionCreated(BaseModel):
 class MessageList(BaseModel):
     session_id: str
     messages: list[Message]
+
+
+class FavoriteCreate(BaseModel):
+    """POST /favorites 的请求体：要收藏的助手消息 ID。"""
+
+    message_id: int = Field(ge=1)
+
+
+class FavoriteItem(BaseModel):
+    """一条收藏：记录原会话、原问题、回答内容与收藏时间。"""
+
+    message_id: int
+    session_id: str
+    question: str = ""
+    answer: str
+    created_at: str
+
+
+class FavoriteList(BaseModel):
+    favorites: list[FavoriteItem]
 
 
 class AgentStep(BaseModel):

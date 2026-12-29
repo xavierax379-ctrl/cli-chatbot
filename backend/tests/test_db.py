@@ -97,15 +97,42 @@ def test_delete_removes_session_and_messages(tmp_path):
 
 
 def test_clear_removes_messages_but_keeps_session(tmp_path):
-    """清空后记录消失，但会话本身还在。"""
+    """清空后记录和收藏消失，但会话本身还在。"""
     store = SessionStore(tmp_path / "chat.db")
     store.append_turn("u1", "hi", "hello")
+    answer = store.messages("u1")[1]
+    store.add_favorite(answer.id)
 
     store.clear("u1")
 
     assert store.exists("u1") is True
     assert store.messages("u1") == []
+    assert store.list_favorites() == []
     store.close()
+
+
+def test_favorite_survives_reopen_and_delete_cascades(tmp_path):
+    """收藏落盘：重开连接后仍在；删除会话时收藏一起删除。"""
+    db_path = tmp_path / "chat.db"
+    first = SessionStore(db_path)
+    first.append_turn("u1", "第一问", "第一答")
+    answer_id = first.messages("u1")[1].id
+    item, created = first.add_favorite(answer_id)
+    assert created is True
+    assert item.question == "第一问"
+    assert item.answer == "第一答"
+    assert item.session_id == "u1"
+    first.close()
+
+    second = SessionStore(db_path)
+    assert [f.message_id for f in second.list_favorites()] == [answer_id]
+    assert second.messages("u1")[1].favorite is True
+
+    second.delete("u1")
+
+    assert second.list_favorites() == []
+    assert second.exists("u1") is False
+    second.close()
 
 
 def test_unknown_session_raises(tmp_path):

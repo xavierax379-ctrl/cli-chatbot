@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import AgentSteps from '@/components/AgentSteps.vue'
@@ -17,19 +17,51 @@ const agentMode = ref(false)
 const sessionId = computed(() =>
   typeof route.params.sessionId === 'string' ? route.params.sessionId : '',
 )
+const highlightId = computed(() =>
+  typeof route.query.message === 'string' ? route.query.message : '',
+)
+
+function findMessageEl(id) {
+  return (
+    [...document.querySelectorAll('[data-message-id]')].find(
+      (el) => el.dataset.messageId === String(id),
+    ) || null
+  )
+}
+
+async function scrollToHighlight() {
+  if (!highlightId.value) return
+  await nextTick()
+  const el = findMessageEl(highlightId.value)
+  if (!el) return
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  el.classList.add('flash')
+  window.setTimeout(() => el.classList.remove('flash'), 2400)
+}
+
+async function loadRouteMessages() {
+  if (!sessionId.value) return
+  if (sessionId.value !== chat.activeId) {
+    await chat.loadMessages(sessionId.value)
+  }
+  if (highlightId.value) await scrollToHighlight()
+}
 
 onMounted(async () => {
   await chat.loadSessions()
+  chat.loadFavorites()
   if (sessionId.value) {
-    await chat.loadMessages(sessionId.value)
+    await loadRouteMessages()
   } else if (chat.sessions.length) {
-    router.replace({ name: 'chat', params: { sessionId: chat.sessions[0].id } })
+    await router.replace({ name: 'chat', params: { sessionId: chat.sessions[0].id } })
   }
 })
 
-// 切换 URL 里的会话参数时，重新加载该会话的历史
-watch(sessionId, async (id) => {
-  if (id && id !== chat.activeId) await chat.loadMessages(id)
+// 切换 URL 里的会话或定位消息时，加载历史并高亮从收藏跳转过来的那条回答
+watch([sessionId, highlightId], async ([id]) => {
+  if (!id) return
+  if (id !== chat.activeId) await chat.loadMessages(id)
+  if (highlightId.value) await scrollToHighlight()
 })
 
 function selectSession(id) {
@@ -63,6 +95,10 @@ async function send(text) {
     router.replace({ name: 'chat', params: { sessionId: chat.activeId } })
   }
 }
+
+function toggleFavorite(message) {
+  chat.toggleFavorite(message)
+}
 </script>
 
 <template>
@@ -70,6 +106,7 @@ async function send(text) {
     <SessionList
       :sessions="chat.sessions"
       :active-id="chat.activeId"
+      :favorites-count="chat.favorites.length"
       @select="selectSession"
       @create="createSession"
       @remove="removeSession"
@@ -85,7 +122,11 @@ async function send(text) {
 
       <p v-if="chat.error" class="error">{{ chat.error }}</p>
 
-      <MessageList :messages="chat.messages" :loading="chat.loading" />
+      <MessageList
+        :messages="chat.messages"
+        :loading="chat.loading"
+        @favorite="toggleFavorite"
+      />
       <AgentSteps :steps="chat.steps" :sources="chat.sources" />
 
       <MessageInput
