@@ -53,7 +53,7 @@ def test_request_params_follow_config(monkeypatch):
 
 
 def test_messages_structure(monkeypatch):
-    """messages 是 [system, user, assistant, user] 的顺序，内容原样透传。"""
+    """messages 是 [system, user, assistant, user]；system 带当前日期时间，历史原样透传。"""
     settings = make_settings(monkeypatch)
     fake = FakeClient()
     history = [
@@ -65,9 +65,33 @@ def test_messages_structure(monkeypatch):
     list(ChatClient(settings, client=fake).stream_reply(history))
 
     messages = fake.completions.calls[0]["messages"]
-    assert messages[0] == {"role": "system", "content": settings.system_prompt}
+    assert messages[0]["role"] == "system"
+    assert messages[0]["content"].startswith(settings.system_prompt)
+    assert "当前日期时间：" in messages[0]["content"]
+    assert "不要凭训练记忆猜测" in messages[0]["content"]
     assert messages[1:] == history
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
+
+
+def test_custom_system_prompt_also_gets_current_time(monkeypatch):
+    """即使调用方传了自定义 system prompt，也要追加当前时间上下文。"""
+    settings = make_settings(monkeypatch)
+    monkeypatch.setattr(
+        "chatbot.llm.current_time_context",
+        lambda: "当前日期时间：2026-12-30 19:30:05（星期三，UTC+08:00）（服务器本地时间）。",
+    )
+
+    messages = build_messages(settings, [], system_prompt="自定义助手提示词")
+
+    assert messages == [
+        {
+            "role": "system",
+            "content": (
+                "自定义助手提示词\n\n"
+                "当前日期时间：2026-12-30 19:30:05（星期三，UTC+08:00）（服务器本地时间）。"
+            ),
+        }
+    ]
 
 
 def test_history_trimmed_but_system_prompt_kept(monkeypatch):

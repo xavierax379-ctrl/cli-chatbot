@@ -7,6 +7,7 @@ from typing import Any
 
 from openai import OpenAI
 
+from chatbot.clock import current_time_context
 from chatbot.config import Settings
 
 Message = dict[str, str]
@@ -32,10 +33,11 @@ def build_messages(
     history: Iterable[Any],
     system_prompt: str | None = None,
 ) -> list[Message]:
-    """system prompt 永远在最前，历史只保留最近若干条。"""
+    """system prompt 永远在最前，附加当前日期时间；历史只保留最近若干条。"""
     kept = [_as_api_message(item) for item in trim_history(history, settings.history_limit)]
     prompt = (system_prompt or settings.system_prompt).strip()
-    return [{"role": "system", "content": prompt}, *kept]
+    system_content = f"{prompt}\n\n{current_time_context()}"
+    return [{"role": "system", "content": system_content}, *kept]
 
 
 class ChatClient:
