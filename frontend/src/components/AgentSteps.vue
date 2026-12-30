@@ -10,13 +10,32 @@ const props = defineProps({
 const expanded = ref(false)
 
 const stepCount = computed(() => props.steps.length)
+const searchCount = computed(() => props.steps.filter((step) => step.type === 'search').length)
+const timeCount = computed(() => props.steps.filter((step) => step.type === 'time').length)
 const sourceCount = computed(() => props.sources.length)
-const summary = computed(() => {
-  if (stepCount.value) {
-    return `已搜索 ${stepCount.value} 次 · ${sourceCount.value} 条来源`
-  }
-  return `${sourceCount.value} 条来源`
+const processLabel = computed(() => {
+  if (searchCount.value && !timeCount.value) return '搜索过程'
+  if (timeCount.value && !searchCount.value) return '时间查询'
+  return 'Agent 过程'
 })
+const summary = computed(() => {
+  const parts = []
+  if (searchCount.value) parts.push(`已搜索 ${searchCount.value} 次`)
+  if (timeCount.value) parts.push(`已查时间 ${timeCount.value} 次`)
+  if (searchCount.value || sourceCount.value) parts.push(`${sourceCount.value} 条来源`)
+  return parts.join(' · ') || `${stepCount.value} 次调用`
+})
+
+function stepText(step) {
+  if (step.type === 'search') {
+    return `已搜索：${step.query || ''}（${step.count ?? 0} 条结果）`
+  }
+  if (step.type === 'time') {
+    const zone = [step.weekday, step.timezone].filter(Boolean).join('，')
+    return `已获取当前时间：${step.time || ''}${zone ? `（${zone}）` : ''}`
+  }
+  return `工具调用：${step.type}`
+}
 
 // 新一轮 Agent 请求/切换会话时 store 会清空 steps 和 sources，此时自动回到折叠态
 watch(
@@ -28,17 +47,17 @@ watch(
 </script>
 
 <template>
-  <section v-if="stepCount || sourceCount" class="agent-steps" aria-label="Agent 搜索过程">
+  <section v-if="stepCount || sourceCount" class="agent-steps" aria-label="Agent 搜索与工具过程">
     <button
       class="toggle"
       type="button"
       :aria-expanded="expanded ? 'true' : 'false'"
       aria-controls="agent-search-body"
-      :title="expanded ? '收起搜索步骤与来源' : '展开查看搜索步骤与来源'"
+      :title="expanded ? '收起搜索与工具过程' : '展开查看搜索与工具过程'"
       @click="expanded = !expanded"
     >
       <span class="dot" aria-hidden="true"></span>
-      <span class="label">搜索过程</span>
+      <span class="label">{{ processLabel }}</span>
       <span class="summary">{{ summary }}</span>
       <span class="spacer" aria-hidden="true"></span>
       <span class="toggle-text">{{ expanded ? '收起' : '展开' }}</span>
@@ -46,8 +65,8 @@ watch(
     </button>
 
     <div v-show="expanded" id="agent-search-body" class="body">
-      <p v-for="(step, index) in steps" :key="`step-${index}`" class="step">
-        已搜索：{{ step.query }}（{{ step.count }} 条结果）
+      <p v-for="(step, index) in steps" :key="`step-${index}`" class="step" :data-step-type="step.type">
+        {{ stepText(step) }}
       </p>
 
       <ul v-if="sources.length" class="sources">

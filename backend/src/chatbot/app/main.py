@@ -215,7 +215,7 @@ def study_word(
         ) from exc
     return WordResponse(word=payload.word, explanation=explanation)
 
-@app.post("/agent", response_model=AgentResponse)
+@app.post("/agent", response_model=AgentResponse, response_model_exclude_none=True)
 def agent(
     payload: ChatRequest,
     store: SessionStore = Depends(get_store),

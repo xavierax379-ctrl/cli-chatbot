@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +21,23 @@ TOOL_CALL = {
         "name": "search_web",
         "arguments": '{"query": "DeepSeek 新模型"}',
     },
+}
+
+TIME_TOOL_CALL = {
+    "id": "call_time_1",
+    "type": "function",
+    "function": {
+        "name": "get_current_time",
+        "arguments": "{}",
+    },
+}
+
+FIXED_TIME = {
+    "datetime": "2026-12-30 19:30:05",
+    "date": "2026-12-30",
+    "time": "19:30:05",
+    "weekday": "星期三",
+    "timezone": "UTC+08:00",
 }
 
 
@@ -183,7 +201,7 @@ def test_agent_api_returns_steps_and_saves_history(api, monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["reply"] == "这是带来源的回答。"
-    assert body["steps"][0]["type"] == "search"
+    assert body["steps"] == [{"type": "search", "query": "DeepSeek 新模型", "count": 1}]
     assert body["sources"] == [{"title": "T", "url": "https://t.com"}]
 
     history = api.get("/sessions/a1/messages").json()["messages"]
@@ -202,3 +220,85 @@ def test_agent_api_failure_keeps_history_clean(api, fake_openai):
 
     assert response.status_code == 502
     assert api.get("/sessions/a2/messages").json()["messages"] == []
+
+
+def test_agent_can_call_current_time_tool():
+    """模型可以调用 get_current_time；工具结果回传模型，步骤记录为 time 类型。"""
+    client, fake = make_client(
+        [
+            ScriptedMessage(tool_calls=[TIME_TOOL_CALL]),
+            ScriptedMessage(content="今天是 2026 年 12 月 30 日，星期三。"),
+        ]
+    )
+
+    result = run_agent(
+        client,
+        Settings(api_key="sk-test"),
+        "今天是几号？",
+        [],
+        time_fn=lambda: dict(FIXED_TIME),
+    )
+
+    assert result.reply == "今天是 2026 年 12 月 30 日，星期三。"
+    assert result.steps == [
+        {
+            "type": "time",
+            "time": FIXED_TIME["datetime"],
+            "weekday": FIXED_TIME["weekday"],
+            "timezone": FIXED_TIME["timezone"],
+        }
+    ]
+    assert result.sources == []
+    assert [tool["function"]["name"] for tool in fake.completions.calls[0]["tools"]] == [
+        "search_web",
+        "get_current_time",
+    ]
+    tool_messages = [m for m in fake.completions.calls[1]["messages"] if m["role"] == "tool"]
+    assert len(tool_messages) == 1
+    assert tool_messages[0]["tool_call_id"] == "call_time_1"
+    assert json.loads(tool_messages[0]["content"]) == FIXED_TIME
+
+
+def test_agent_prompt_contains_current_time_context():
+    """Agent 请求的 system prompt 也带当前日期时间，避免模型凭记忆猜。"""
+    client, fake = make_client([ScriptedMessage(content="好的")])
+
+    run_agent(client, Settings(api_key="sk-test"), "你好", [])
+
+    system = fake.completions.calls[0]["messages"][0]["content"]
+    assert "当前日期时间：" in system
+    assert "不要凭训练记忆猜测" in system
+
+
+def test_agent_api_returns_time_step(api, monkeypatch):
+    """/agent 返回 time 类型的步骤（不混入 search 字段），并正常写入历史。"""
+    client, _ = make_client(
+        [
+            ScriptedMessage(tool_calls=[TIME_TOOL_CALL]),
+            ScriptedMessage(content="今天是 2026 年 12 月 30 日，星期三。"),
+        ]
+    )
+    from chatbot.app.deps import get_client as real_get_client
+
+    from chatbot.app import main as main_module
+
+    main_module.app.dependency_overrides[real_get_client] = lambda: client
+    monkeypatch.setattr("chatbot.app.agent.current_time_payload", lambda: dict(FIXED_TIME))
+
+    response = api.post("/agent", json={"session_id": "t1", "message": "今天是几号？"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reply"] == "今天是 2026 年 12 月 30 日，星期三。"
+    assert body["steps"] == [
+        {
+            "type": "time",
+            "time": FIXED_TIME["datetime"],
+            "weekday": FIXED_TIME["weekday"],
+            "timezone": FIXED_TIME["timezone"],
+        }
+    ]
+    assert body["sources"] == []
+    history = api.get("/sessions/t1/messages").json()["messages"]
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    assert history[0]["content"] == "今天是几号？"

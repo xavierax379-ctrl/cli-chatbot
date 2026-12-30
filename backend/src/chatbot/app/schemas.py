@@ -117,11 +117,14 @@ class FavoriteList(BaseModel):
 
 
 class AgentStep(BaseModel):
-    """Agent 的一次工具调用。"""
+    """Agent 的一次工具调用：搜索步骤或时间查询步骤。"""
 
     type: str
-    query: str
-    count: int
+    query: str | None = None
+    count: int | None = None
+    time: str | None = None
+    weekday: str | None = None
+    timezone: str | None = None
 
 
 class AgentSource(BaseModel):

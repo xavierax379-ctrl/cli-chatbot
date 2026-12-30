@@ -1,8 +1,8 @@
-"""Agent 循环：让模型自己决定是否调用 search_web。
+"""Agent 循环：让模型自己决定是否调用 search_web 或 get_current_time。
 
 流程：
     用户问题 → 模型（带工具定义）
-      → 有 tool_calls：执行搜索，把结果作为 role="tool" 追加，再问模型
+      → 有 tool_calls：执行搜索/时间查询，把结果作为 role="tool" 追加，再问模型
       → 没有 tool_calls：得到最终回答
       → 最多 agent_max_steps 轮，超限后强制收口（不再给工具）
 """
@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from chatbot.app.tools import search_web
+from chatbot.clock import current_time_payload
 from chatbot.config import Settings
 from chatbot.llm import ChatClient, build_messages
 
@@ -32,10 +33,26 @@ TOOLS = [
                 "required": ["query"],
             },
         },
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_current_time",
+            "description": (
+                "获取服务器当前的日期、时间、星期和时区。"
+                "当用户询问今天几号、现在几点、星期几等当前时间问题时调用，不要凭记忆猜测。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
 ]
 
 SearchFn = Callable[..., list[dict]]
+TimeFn = Callable[[], dict]
 
 
 @dataclass
@@ -85,10 +102,12 @@ def run_agent(
     history: list[Any],
     *,
     search_fn: SearchFn | None = None,
+    time_fn: TimeFn | None = None,
     max_steps: int | None = None,
 ) -> AgentResult:
     """跑一轮 Agent，返回回复、步骤与来源。"""
     search = search_fn or search_web
+    current_time = time_fn or current_time_payload
     limit = max_steps or settings.agent_max_steps
 
     messages: list[dict] = build_messages(settings, history)
@@ -130,6 +149,17 @@ def run_agent(
                 )
                 _collect_sources(results, sources)
                 tool_content = json.dumps(results, ensure_ascii=False)
+            elif name == "get_current_time":
+                clock = current_time()
+                steps.append(
+                    {
+                        "type": "time",
+                        "time": clock.get("datetime", ""),
+                        "weekday": clock.get("weekday", ""),
+                        "timezone": clock.get("timezone", ""),
+                    }
+                )
+                tool_content = json.dumps(clock, ensure_ascii=False)
             else:
                 tool_content = json.dumps({"error": f"未知工具：{name}"}, ensure_ascii=False)
 
