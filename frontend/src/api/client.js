@@ -1,5 +1,5 @@
 // 统一封装请求：拼 BASE、解析错误、把 HTTP 状态码挂在 error 上，页面好区分 404/502
-const BASE = import.meta.env.VITE_API_BASE || '/api'
+import { API_BASE as BASE } from './base'
 
 async function request(path, options = {}) {
   let response
@@ -31,7 +31,13 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  listSessions: () => request('/sessions'),
+  listSessions: () => request('/sessions?with_titles=1'),
+  createSession: () => request('/sessions', { method: 'POST' }),
+  renameSession: (sessionId, title) =>
+    request(`/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
   listMessages: (sessionId) => request(`/sessions/${encodeURIComponent(sessionId)}/messages`),
   deleteSession: (sessionId) =>
     request(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
@@ -45,4 +51,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ session_id: sessionId, message }),
     }),
+  listFavorites: () => request('/favorites'),
+  addFavorite: (messageId) =>
+    request('/favorites', {
+      method: 'POST',
+      body: JSON.stringify({ message_id: messageId }),
+    }),
+  removeFavorite: (messageId) =>
+    request(`/favorites/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
 }

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, StreamingResponse
 
 from fastapi.staticfiles import StaticFiles
@@ -15,12 +15,23 @@ from chatbot.app.schemas import (
     AgentResponse,
     ChatRequest,
     ChatResponse,
+    FavoriteCreate,
+    FavoriteItem,
+    FavoriteList,
     MessageList,
+    SessionCreated,
     SessionList,
+    SessionRename,
+    SessionRenamed,
     WordRequest,
     WordResponse,
 )
-from chatbot.app.store import SessionNotFound, SessionStore
+from chatbot.app.store import (
+    MessageNotFound,
+    NotAssistantMessage,
+    SessionNotFound,
+    SessionStore,
+)
 from chatbot.app.study import explain_word
 from chatbot.config import Settings, get_settings
 from chatbot.llm import ChatClient
@@ -62,10 +73,25 @@ def chat(
     return ChatResponse(session_id=session_id, reply=reply)
 
 
-@app.get("/sessions", response_model=SessionList)
-def list_sessions(store: SessionStore = Depends(get_store)) -> SessionList:
-    """列出所有会话 ID。"""
-    return SessionList(sessions=store.list_sessions())
+@app.get("/sessions", response_model=SessionList, response_model_exclude_none=True)
+def list_sessions(
+    with_titles: bool = Query(
+        default=False,
+        description="为 true 时在 titles 中附带每个会话的自定义名称",
+    ),
+    store: SessionStore = Depends(get_store),
+) -> SessionList:
+    """列出所有会话 ID（最近更新的在前）；with_titles=1 时附带名称映射。"""
+    session_ids = store.list_sessions()
+    if not with_titles:
+        return SessionList(sessions=session_ids)
+    return SessionList(sessions=session_ids, titles=store.session_titles(session_ids))
+
+
+@app.post("/sessions", response_model=SessionCreated, status_code=201)
+def create_session(store: SessionStore = Depends(get_store)) -> SessionCreated:
+    """新建空会话并立即持久化，刷新页面后它仍在列表里。"""
+    return SessionCreated(session_id=store.create())
 
 
 @app.get("/sessions/{session_id}/messages", response_model=MessageList)
@@ -87,17 +113,64 @@ def list_messages(
 
 
 @app.delete("/sessions/{session_id}", status_code=204)
-def clear_session(
+def delete_session(
     session_id: str,
     store: SessionStore = Depends(get_store),
 ) -> None:
-    """清空会话里的消息（会话本身保留，之后还能继续用这个 ID）。"""
+    """删除会话及其全部消息，之后刷新不会恢复。"""
     try:
-        store.clear(session_id)
+        store.delete(session_id)
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail="会话不存在") from exc
 
-    
+
+@app.patch("/sessions/{session_id}", response_model=SessionRenamed)
+def rename_session(
+    session_id: str,
+    payload: SessionRename,
+    store: SessionStore = Depends(get_store),
+) -> SessionRenamed:
+    """手动命名会话；title 为空字符串时清除自定义名称（不改动会话排序）。"""
+    try:
+        title = store.rename(session_id, payload.title)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail="会话不存在") from exc
+    return SessionRenamed(session_id=session_id, title=title)
+
+
+@app.get("/favorites", response_model=FavoriteList)
+def list_favorites(store: SessionStore = Depends(get_store)) -> FavoriteList:
+    """按最近收藏时间倒序返回收藏的回答（带原会话与原问题）。"""
+    return FavoriteList(favorites=store.list_favorites())
+
+
+@app.post("/favorites", response_model=FavoriteItem, status_code=201)
+def add_favorite(
+    payload: FavoriteCreate,
+    response: Response,
+    store: SessionStore = Depends(get_store),
+) -> FavoriteItem:
+    """收藏一条助手回答；重复收藏保持幂等（首次 201，再次 200）。"""
+    try:
+        item, created = store.add_favorite(payload.message_id)
+    except MessageNotFound as exc:
+        raise HTTPException(status_code=404, detail="消息不存在") from exc
+    except NotAssistantMessage as exc:
+        raise HTTPException(status_code=400, detail="只能收藏助手的回答") from exc
+    if not created:
+        response.status_code = 200
+    return item
+
+
+@app.delete("/favorites/{message_id}", status_code=204)
+def remove_favorite(
+    message_id: int,
+    store: SessionStore = Depends(get_store),
+) -> None:
+    """取消收藏；消息本来未收藏时也返回 204，重复调用安全。"""
+    store.remove_favorite(message_id)
+
+
 @app.post("/chat/stream")
 def chat_stream(
     payload: ChatRequest,
@@ -182,6 +255,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 FRONTEND_DIST = (Path(__file__).resolve().parents[4] / "frontend" / "dist").resolve()
 
 if FRONTEND_DIST.is_dir():
+    INDEX_HTML = FRONTEND_DIST / "index.html"
+
     app.mount(
         "/assets",
         StaticFiles(directory=FRONTEND_DIST / "assets"),
@@ -193,8 +268,11 @@ if FRONTEND_DIST.is_dir():
         """前端用 history 模式：静态文件优先，其余路径一律返回 index.html。"""
         candidate = (FRONTEND_DIST / full_path).resolve()
         if full_path and candidate.is_file() and FRONTEND_DIST in candidate.parents:
+            if candidate == INDEX_HTML:
+                # 重新构建后脚本文件名会变，禁止浏览器拿旧 index.html 去引用旧脚本
+                return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
             return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST / "index.html")
+        return FileResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 
 else:
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

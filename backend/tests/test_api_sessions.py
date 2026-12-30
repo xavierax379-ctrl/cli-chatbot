@@ -1,4 +1,4 @@
-"""会话管理接口测试：列表、消息顺序、清空、不存在的会话返回 404。"""
+"""会话管理接口测试：列表、新建、删除、消息顺序、不存在的会话返回 404。"""
 
 from __future__ import annotations
 
@@ -27,12 +27,42 @@ def test_messages_in_order(api):
     assert body["messages"][2]["content"] == "第二句"
 
 
-def test_delete_clears_messages(api):
+def test_create_session_is_persisted(api):
+    """新建的空会话立即出现在列表里，并且可以查询到空历史。"""
+    resp = api.post("/sessions")
+    assert resp.status_code == 201
+    session_id = resp.json()["session_id"]
+    assert session_id
+    assert session_id in api.get("/sessions").json()["sessions"]
+    assert api.get(f"/sessions/{session_id}/messages").json()["messages"] == []
+
+
+def test_create_session_returns_unique_ids(api):
+    first = api.post("/sessions").json()["session_id"]
+    second = api.post("/sessions").json()["session_id"]
+    assert first != second
+
+
+def test_delete_removes_session_and_messages(api):
+    """删除后会话和消息一起消失；再删一次是 404。"""
     post_chat(api, "u1", "hi")
 
     resp = api.delete("/sessions/u1")
     assert resp.status_code == 204
-    assert api.get("/sessions/u1/messages").json()["messages"] == []
+    assert api.get("/sessions").json() == {"sessions": []}
+    assert api.get("/sessions/u1/messages").status_code == 404
+    assert api.delete("/sessions/u1").status_code == 404
+
+
+def test_delete_only_removes_target_session(api):
+    post_chat(api, "a", "苹果在 A")
+    post_chat(api, "b", "苹果在 B")
+
+    api.delete("/sessions/a")
+
+    assert api.get("/sessions").json() == {"sessions": ["b"]}
+    messages = api.get("/sessions/b/messages").json()["messages"]
+    assert [m["content"] for m in messages] == ["苹果在 B", "这是模型返回的假回复"]
 
 
 def test_unknown_session_returns_404(api):
